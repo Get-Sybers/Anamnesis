@@ -138,8 +138,13 @@ One **table per object** — its CAR properties (all nullable) — plus a common
 event header on every table:
 
 ```
-event_id (pk) · timestamp · car_object · car_action · guid · pid · owning_guid · link_confidence · source_plugin · source_image · _native (json: non-CAR fields kept, never faked into CAR columns)
+event_id (pk) · timestamp · car_action · guid · owning_pid · owning_offset · owning_guid · parent_pid · parent_guid · link_confidence · source_plugin · source_image · native (json: non-CAR fields kept, never faked into CAR columns)
 ```
+
+The header is part of the model, because Byakugan reads this store: it is in
+Byakugan's schema (`SSOT/model/car/car_db.yaml`, with what each column means),
+and `internal/store` creates its tables from what the pinned module gives. The
+object is the table's name, so it is not a column.
 
 `guid` (= `_EPROCESS` offset) is the process's identity and the shared join
 column; `owning_guid` on a spoke is the FK to its process; `pid` is a plain

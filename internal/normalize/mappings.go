@@ -2,10 +2,13 @@ package normalize
 
 import (
 	_ "embed"
+	"fmt"
+	"slices"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/Get-Sybers/Anamnesis/internal/car"
+	"github.com/Get-Sybers/Anamnesis/internal/carmodel"
 	"github.com/Get-Sybers/Anamnesis/internal/value"
 )
 
@@ -80,7 +83,40 @@ func init() {
 	mappings = make(map[string]*carMap, len(rf.Mappings))
 	for name, re := range rf.Mappings {
 		mappings[name] = parseEntry(re)
+		if err := mappings[name].check(); err != nil {
+			panic("normalize: mappings.yaml: " + name + ": " + err.Error())
+		}
 	}
+}
+
+// check refuses a map that names an object, an action or a property the CAR
+// model does not have, in it or in any of its variants. A property may also be a
+// column of the store's header, such as a process's parent_guid.
+func (m *carMap) check() error {
+	if len(m.variants) > 0 {
+		for _, v := range m.variants {
+			if err := v.m.check(); err != nil {
+				return err
+			}
+		}
+		if m.def != nil {
+			return m.def.check()
+		}
+		return nil
+	}
+	if !slices.Contains(carmodel.Objects(), m.object) {
+		return fmt.Errorf("the model has no object %q", m.object)
+	}
+	if action, ok := m.action.(string); ok && !slices.Contains(carmodel.Actions(m.object), action) {
+		return fmt.Errorf("the model has no action %q for %s", action, m.object)
+	}
+	fields, header := carmodel.FieldSet(m.object), carmodel.StoreHeader()
+	for prop := range m.props {
+		if !fields[prop] && !slices.Contains(header, prop) {
+			return fmt.Errorf("the model has no property %q for %s", prop, m.object)
+		}
+	}
+	return nil
 }
 
 func parseEntry(re rawEntry) *carMap {

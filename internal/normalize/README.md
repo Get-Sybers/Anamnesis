@@ -9,7 +9,9 @@ named Go functions this package binds by name, so a mapping that uses the
 existing resolvers and predicates is a data edit with no Go change. A
 mapping that needs a **new** resolver or predicate adds that one Go
 function first; an unknown name is refused at load time (the package
-panics at init), never silently ignored.
+panics at init), never silently ignored. So is an `object`, an `action` or a
+property (a key of `props`) that the CAR model does not have: the model is
+Byakugan's, imported at a pinned version (`internal/carmodel`).
 
 ## Source expression grammar
 

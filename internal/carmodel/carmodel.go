@@ -1,5 +1,6 @@
 // Package carmodel is the CAR data model this producer conforms to: the 13 CAR
-// objects, each with its properties and its actions.
+// objects, each with its properties and its actions, and the shape of the
+// car.db it writes them to.
 //
 // The model is Byakugan's. It is written once, in the schema in the Byakugan
 // repository, and generated from it into the Go module this package imports
@@ -90,3 +91,15 @@ func AllFields() []string {
 
 // Objects returns the object names in model order.
 func Objects() []string { return Load().Names }
+
+// StoreKey returns the key of a row in an object's table of a car.db.
+func StoreKey() string { return model.CarDBKey() }
+
+// StoreHeader returns the columns every object's table of a car.db has after
+// the key, before the object's own properties. Byakugan's reader takes the same
+// list from the same schema.
+func StoreHeader() []string { return model.CarDBHeader() }
+
+// StoreTable returns the columns of the named table of a car.db that is not an
+// object's, or nil if the model has no such table.
+func StoreTable(name string) []string { return model.CarDBTable(name) }

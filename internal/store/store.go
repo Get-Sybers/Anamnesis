@@ -3,6 +3,10 @@
 // with a common event header plus that object's canonical properties as nullable
 // columns. Faithful port of the original Python store.py.
 //
+// The shape of the store (its key, its header, its context table) is part of the
+// model, in Byakugan's schema, because Byakugan reads it. The tables are created
+// from what internal/carmodel gives.
+//
 // SQLite is modernc.org/sqlite — a pure-Go, cgo-free driver — so anamnesis builds
 // with CGO_ENABLED=0.
 package store
@@ -21,10 +25,15 @@ import (
 	"github.com/Get-Sybers/Anamnesis/internal/carmodel"
 )
 
-// header is the common event header on every object table.
-var header = []string{"timestamp", "car_action", "guid", "owning_pid", "owning_offset",
-	"owning_guid", "parent_pid", "parent_guid", "link_confidence",
-	"source_plugin", "source_image", "native"}
+// contextTable holds the raw output of the plugins with no CAR map.
+const contextTable = "image_context"
+
+// header is the common event header on every object table; key is the row's own
+// number, ahead of it.
+var (
+	key    = carmodel.StoreKey()
+	header = carmodel.StoreHeader()
+)
 
 var headerSet = func() map[string]bool {
 	m := map[string]bool{}
@@ -79,7 +88,7 @@ func (s *Store) create() error {
 			colDefs = append(colDefs, q(c))
 		}
 		if _, err := tx.Exec("CREATE TABLE IF NOT EXISTS " + q(obj) +
-			" (event_id INTEGER PRIMARY KEY, " + strings.Join(colDefs, ", ") + ")"); err != nil {
+			" (" + key + " INTEGER PRIMARY KEY, " + strings.Join(colDefs, ", ") + ")"); err != nil {
 			tx.Rollback()
 			return err
 		}
@@ -94,8 +103,8 @@ func (s *Store) create() error {
 			return err
 		}
 	}
-	if _, err := tx.Exec("CREATE TABLE IF NOT EXISTS image_context " +
-		"(source_image TEXT, source_plugin TEXT, record TEXT)"); err != nil {
+	if _, err := tx.Exec("CREATE TABLE IF NOT EXISTS " + contextTable +
+		" (" + strings.Join(carmodel.StoreTable(contextTable), " TEXT, ") + " TEXT)"); err != nil {
 		tx.Rollback()
 		return err
 	}
@@ -154,7 +163,7 @@ func (s *Store) InsertContext(image, plugin string, records []car.Record) error 
 	if err != nil {
 		return err
 	}
-	st, err := tx.Prepare("INSERT INTO image_context (source_image, source_plugin, record) VALUES (?,?,?)")
+	st, err := tx.Prepare("INSERT INTO " + contextTable + " (source_image, source_plugin, record) VALUES (?,?,?)")
 	if err != nil {
 		tx.Rollback()
 		return err
@@ -172,7 +181,7 @@ func (s *Store) InsertContext(image, plugin string, records []car.Record) error 
 // IterObject returns every event row of one object, as events (native JSON
 // decoded, car_object set).
 func (s *Store) IterObject(obj string) ([]car.Event, error) {
-	rows, err := s.db.Query("SELECT * FROM " + q(obj) + " ORDER BY event_id") //nolint:gosec // G202: q quotes an identifier — a CAR object name from the model, never evidence content
+	rows, err := s.db.Query("SELECT * FROM " + q(obj) + " ORDER BY " + key) //nolint:gosec // G202: q quotes an identifier — a CAR object name from the model, never evidence content
 	if err != nil {
 		return nil, err
 	}
@@ -193,7 +202,7 @@ func (s *Store) IterObject(obj string) ([]car.Event, error) {
 		}
 		ev := car.Event{"car_object": obj}
 		for i, name := range colNames {
-			if name == "event_id" {
+			if name == key {
 				continue
 			}
 			ev[name] = normalizeScan(vals[i])

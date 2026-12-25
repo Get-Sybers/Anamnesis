@@ -155,7 +155,7 @@ Downstream consumers were audited:
 anamnesis therefore reproduces, per image:
 
 - `car.db` — SQLite, **one table per CAR object** (13, from the CAR model) +
-  `image_context`, the exact header + property columns of `store.py`, indexes on
+  `image_context`, the header + property columns the CAR model gives, indexes on
   `guid` and `timestamp`. Same guid conventions, same `native` JSON (with `Offset`).
 - `timeline.json` — wide JSONL, `_META` + the full property superset, timestamped
   events + the malfind overlay (standalone / non-`--no-timeline`).
