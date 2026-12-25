@@ -3,8 +3,10 @@
 This is the **relational design** the store is built on: the CAR
 objects, what makes each event unique, how the objects relate, and the identity
 key each object needs to **inherit** properties from a related entry. Source of
-truth for objects / actions / properties: `internal/carmodel/car_data_model.json`
-(vendored; regenerated from MITRE's own mitre-attack/car repo — see §7).
+truth for objects / actions / properties: Byakugan's schema, which this
+repository imports as a Go module at a pinned version
+(`github.com/Get-Sybers/Byakugan/go/carmodel`, through `internal/carmodel`).
+No copy of the model is kept here — see §7.
 
 Scope: the **anamnesis processor** only. CAR-at-query-time still applies to the
 artefacts we don't own; anamnesis is ours, so it emits finished CAR.
@@ -73,8 +75,8 @@ across two *different* process instances. Attribution on bare `pid` is a
 **MITRE CAR already says so.** The authoritative CAR `process` object identifies a
 process by **`guid`** ("global unique identifier for the initiating process"),
 with **`parent_guid`** / **`target_guid`** for the parent and access-target links —
-reuse-immune identities, distinct from `pid`/`ppid`. (The local
-`car_data_model.json` is a 9-object subset that omits `guid` — see §7.)
+reuse-immune identities, distinct from `pid`/`ppid`. (An early local copy of
+the model was a 9-object subset that omitted `guid` — see §7.)
 
 **Memory has no Sysmon `guid`** (it is not stored in `_EPROCESS`). The
 memory-native unique identity is the **`_EPROCESS` offset** — every process object
@@ -154,9 +156,21 @@ table (join targets) but never reach the timeline.
   timestamped rows appear; file / service / driver without a time remain
   store-only (still enrichment join targets).
 
-## 7. car_data_model.json — refreshed to the authoritative model
+## 7. The model — Byakugan's, imported, not copied
 
-`car_data_model.json` (repo root) has been regenerated from MITRE's own
+The model is written once, in the schema in the Byakugan repository
+(`SSOT/model/`), and generated from it into the Go module
+`github.com/Get-Sybers/Byakugan/go/carmodel`. `internal/carmodel` imports that
+module at the version `go.mod` pins and adds nothing of its own, so this
+producer cannot drift from the model: a model refresh is a raise of the pin.
+An object's properties are used in alphabetical order here (the order of the
+store's columns and of the CSV columns), whatever order the model lists them
+in.
+
+Until then the model was a file vendored here, `car_data_model.json`, and its
+history is below.
+
+`car_data_model.json` (repo root) had been regenerated from MITRE's own
 `mitre-attack/car` repo (`docs/data_model/*.md`) — now the full **13 objects**
 (was a 9-object subset): added **authentication, email, http, socket**, and
 `process` regained **`guid`, `parent_guid`, `target_guid`** + the `access` action

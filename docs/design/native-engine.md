@@ -72,7 +72,7 @@ cmd/anamnesis            CLI (single-image) + env-driven batch orchestrator
 internal/
   memprocfs/             Engine interface + purego/vmmdll implementation (the ONLY native seam)
   collect/               collectors: Engine -> raw records (one map per artefact) + JSONL
-  carmodel/              embeds car_data_model.json (13 objects) — the model of record
+  carmodel/              the CAR model (13 objects): Byakugan's, imported as a Go module at a pinned version
   normalize/             raw record -> one CAR event (port of mappings.py + normalize.py)
   enrich/                dedupe, link (definitive/heuristic), inherit (port of enrich.py)
   store/                 car.db (modernc sqlite), 1 table/object + image_context (port of store.py)
@@ -88,7 +88,10 @@ predicates, collector functions), never the tables:
 - `internal/enrich/data.yaml` — the well-known-SID names + the inheritable-property list.
 - `internal/collect/collectors.yaml` — the default collector set (run order) + the
   curated registry targets.
-- `internal/carmodel/car_data_model.json` — the vendored MITRE model (upstream JSON).
+
+The CAR model itself is not data of this repository: `internal/carmodel` imports
+it from Byakugan (`github.com/Get-Sybers/Byakugan/go/carmodel`, generated there
+from the one schema) at the version `go.mod` pins. No copy is kept here.
 
 Data flow (Plaso-shaped, unchanged): **extract → normalize → store →
 output**. Collectors are the extraction analogues; each emits raw records under
@@ -151,7 +154,7 @@ Downstream consumers were audited:
 
 anamnesis therefore reproduces, per image:
 
-- `car.db` — SQLite, **one table per CAR object** (13, from `car_data_model.json`) +
+- `car.db` — SQLite, **one table per CAR object** (13, from the CAR model) +
   `image_context`, the exact header + property columns of `store.py`, indexes on
   `guid` and `timestamp`. Same guid conventions, same `native` JSON (with `Offset`).
 - `timeline.json` — wide JSONL, `_META` + the full property superset, timestamped
