@@ -49,27 +49,26 @@ func cloneEvent(ev car.Event) car.Event {
 	return out
 }
 
-// The well-known-account names and the inheritable property list are static data,
-// loaded from data.yaml (embedded) rather than hardcoded here.
+// The well-known-account names are static data, loaded from data.yaml (embedded)
+// rather than hardcoded here.
 //
 //go:embed data.yaml
 var dataYAML []byte
 
-var (
-	wellKnownSIDs map[string]string
-	inheritFields []string
-)
+var wellKnownSIDs map[string]string
+
+// inheritFields is what a spoke may inherit from its owning process: the CAR
+// model says it, so that Byakugan's build fills a row by the same list.
+var inheritFields = carmodel.InheritedFromOwner()
 
 func init() {
 	var d struct {
 		WellKnownSIDs map[string]string `yaml:"well_known_sids"`
-		InheritFields []string          `yaml:"inherit_fields"`
 	}
 	if err := yaml.Unmarshal(dataYAML, &d); err != nil {
 		panic("enrich: parsing data.yaml: " + err.Error())
 	}
 	wellKnownSIDs = d.WellKnownSIDs
-	inheritFields = d.InheritFields
 }
 
 // --- small helpers -----------------------------------------------------------

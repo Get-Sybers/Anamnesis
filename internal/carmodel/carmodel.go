@@ -92,6 +92,10 @@ func AllFields() []string {
 // Objects returns the object names in model order.
 func Objects() []string { return Load().Names }
 
+// InheritedFromOwner returns the properties a row takes from the process it is
+// linked to, where its object has them and its own are empty.
+func InheritedFromOwner() []string { return model.InheritedFromOwner() }
+
 // StoreKey returns the key of a row in an object's table of a car.db.
 func StoreKey() string { return model.CarDBKey() }
 
