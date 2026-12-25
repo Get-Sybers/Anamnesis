@@ -22,6 +22,11 @@ All notable changes are documented here, following
   and each side used to write the list out for itself. It is in Byakugan's
   schema now, and `internal/store` creates its tables from what the pinned
   module gives. The file it writes is unchanged.
+- **What a row inherits from its process comes from the model too.** The list
+  was in `internal/enrich/data.yaml`, and Byakugan had its own. The two had
+  drifted apart by one property, `uid`. It is written once now, with Byakugan's
+  relationship rules, and both read it. The list is the one this producer had, so
+  nothing it writes changes.
 - **A mapping can only name what the CAR model has.** An object, an action or a
   property in `internal/normalize/mappings.yaml` that the model does not have
   is refused at load, like an unknown resolver or predicate. Before, a

@@ -49,3 +49,17 @@ func TestModelIsAuthoritative13Objects(t *testing.T) {
 		}
 	}
 }
+
+// What a row inherits from its process is written with Byakugan's relationship
+// rules. Each name has to be one a process has here, or nothing is inherited.
+func TestInheritedFromOwnerIsAProcessProperty(t *testing.T) {
+	fields, inherited := FieldSet("process"), InheritedFromOwner()
+	if len(inherited) == 0 {
+		t.Error("the imported model does not say what a row inherits")
+	}
+	for _, f := range inherited {
+		if !fields[f] {
+			t.Errorf("a process has no property %q to inherit", f)
+		}
+	}
+}
