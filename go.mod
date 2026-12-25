@@ -1,8 +1,9 @@
 module github.com/Get-Sybers/Anamnesis
 
-go 1.27.1
+go 1.27.5
 
 require (
+	github.com/Get-Sybers/Byakugan/go/carmodel v0.0.0-20261225132506-86154aa74cc3
 	github.com/Get-Sybers/gomemprocfs v0.2.0
 	gopkg.in/yaml.v3 v3.0.1
 	modernc.org/sqlite v1.61.0

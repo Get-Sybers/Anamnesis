@@ -1,6 +1,26 @@
 package carmodel
 
-import "testing"
+import (
+	"sort"
+	"testing"
+)
+
+// The model is Byakugan's, imported at a pinned version: it says which schema
+// it was generated from, and this producer keeps each object's properties in
+// alphabetical order, which is the order of the store's columns.
+func TestModelIsThePinnedModule(t *testing.T) {
+	if Version() == "" {
+		t.Error("Version: the imported model does not say which schema it is of")
+	}
+	for _, name := range Objects() {
+		if fields := Fields(name); !sort.StringsAreSorted(fields) {
+			t.Errorf("%s: properties are not in alphabetical order: %v", name, fields)
+		}
+		if len(Actions(name)) == 0 {
+			t.Errorf("%s: no actions", name)
+		}
+	}
+}
 
 // Port of test_car_pipeline.py::test_model_is_authoritative_13_objects.
 func TestModelIsAuthoritative13Objects(t *testing.T) {

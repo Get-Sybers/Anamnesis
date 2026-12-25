@@ -1,25 +1,24 @@
-// Package carmodel embeds the CAR data model this producer conforms to. The
-// model is OWNED by Byakugan (model/car/objects in the Byakugan repository —
-// the CAR + ATT&CK data-sources superset); the vendored car_data_model.json is
-// a copy of it, and a model refresh means re-aligning to Byakugan's published
-// objects/actions. The store's table schemas and the wide timeline's property
-// superset both derive from here: a model refresh is a data change, not a code
-// change.
+// Package carmodel is the CAR data model this producer conforms to: the 13 CAR
+// objects, each with its properties and its actions.
 //
-// Faithful port of the original Python carmodel.py. Object order is preserved from the JSON
-// (insertion order in the Python dict) so table creation and CSV/timeline object
-// iteration stay deterministic.
+// The model is Byakugan's. It is written once, in the schema in the Byakugan
+// repository, and generated from it into the Go module this package imports
+// (github.com/Get-Sybers/Byakugan/go/carmodel) at the version go.mod pins.
+// Nothing is copied here: a model refresh is a raise of that pin, and this
+// package cannot drift from the model of the version it pins.
+//
+// The store's table schemas and the wide timeline's property superset both
+// derive from here. An object's properties are given in alphabetical order,
+// which is the order of this producer's table columns and CSV columns; the
+// objects and each object's actions are in the model's order.
 package carmodel
 
 import (
-	_ "embed"
-	"encoding/json"
 	"sort"
 	"sync"
-)
 
-//go:embed car_data_model.json
-var modelJSON []byte
+	model "github.com/Get-Sybers/Byakugan/go/carmodel"
+)
 
 // Object is one CAR object's canonical property and action names.
 type Object struct {
@@ -27,20 +26,10 @@ type Object struct {
 	Actions []string
 }
 
-// Model is the parsed CAR data model, keeping object order.
+// Model is the CAR data model, keeping object order.
 type Model struct {
-	Names []string          // objects in file order
+	Names []string          // objects in model order
 	Objs  map[string]Object // name -> object
-}
-
-type rawObject struct {
-	Name    []string `json:"name"`
-	Fields  []string `json:"fields"`
-	Actions []string `json:"actions"`
-}
-
-type rawDoc struct {
-	Objects []rawObject `json:"objects"`
 }
 
 var (
@@ -48,27 +37,23 @@ var (
 	cached *Model
 )
 
-// Load parses (once) and returns the embedded CAR data model.
+// Load returns the CAR data model (read once from the imported module).
 func Load() *Model {
 	once.Do(func() {
-		var doc rawDoc
-		if err := json.Unmarshal(modelJSON, &doc); err != nil {
-			panic("carmodel: cannot parse embedded car_data_model.json: " + err.Error())
-		}
-		m := &Model{Objs: make(map[string]Object, len(doc.Objects))}
-		for _, o := range doc.Objects {
-			name := ""
-			if len(o.Name) > 0 {
-				name = o.Name[0]
-			}
-			m.Names = append(m.Names, name)
-			m.Objs[name] = Object{Fields: append([]string(nil), o.Fields...),
-				Actions: append([]string(nil), o.Actions...)}
+		names := model.Objects()
+		m := &Model{Names: names, Objs: make(map[string]Object, len(names))}
+		for _, name := range names {
+			fields := model.Fields(name)
+			sort.Strings(fields)
+			m.Objs[name] = Object{Fields: fields, Actions: model.Actions(name)}
 		}
 		cached = m
 	})
 	return cached
 }
+
+// Version is the version of Byakugan's schema the model was generated from.
+func Version() string { return model.Version() }
 
 // Fields returns the canonical property names of one CAR object.
 func Fields(obj string) []string { return Load().Objs[obj].Fields }
@@ -103,5 +88,5 @@ func AllFields() []string {
 	return out
 }
 
-// Objects returns the object names in model (file) order.
+// Objects returns the object names in model order.
 func Objects() []string { return Load().Names }

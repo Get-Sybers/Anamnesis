@@ -6,6 +6,18 @@ All notable changes are documented here, following
 
 ## [Unreleased]
 
+### Changed
+- **The CAR model is imported, not copied.** It is Byakugan's: written once in
+  the schema there and generated into the Go module
+  `github.com/Get-Sybers/Byakugan/go/carmodel`, which `internal/carmodel` now
+  imports at the version `go.mod` pins. The vendored
+  `internal/carmodel/car_data_model.json` is deleted. A model refresh is a
+  raise of the pin, and this producer cannot drift from the model. Nothing it
+  writes changes: the objects, each object's properties (still in
+  alphabetical order, the order of the store's columns) and actions are the
+  ones the vendored copy held. The `go` directive rises to 1.27.5, which the
+  module needs.
+
 ### Added
 - The conformance gate of the get-sybers standard (DX_DFIR
   `docs/reference/build-and-test.md`): `make conform` (gofmt, vet, build,

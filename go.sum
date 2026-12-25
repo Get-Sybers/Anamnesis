@@ -1,3 +1,5 @@
+github.com/Get-Sybers/Byakugan/go/carmodel v0.0.0-20261225132506-86154aa74cc3 h1:sqb6JOCsw7NJFNarljdj2VGiA/gpt76v26t6KgE8LLA=
+github.com/Get-Sybers/Byakugan/go/carmodel v0.0.0-20261225132506-86154aa74cc3/go.mod h1:XE8gxCWtrmz1VAYqsLSgCrOl5KdcoQ8nc+12lT/ecws=
 github.com/Get-Sybers/gomemprocfs v0.2.0 h1:xk9bP8rSDxC2im1Aok3nfUEBfiOGTzRGIyZ9XO1K7bg=
 github.com/Get-Sybers/gomemprocfs v0.2.0/go.mod h1:Q9FuuYF0BfUqI9VU7a5g0xIKtiWxrf/tNCemVEegoFs=
 github.com/dustin/go-humanize v1.1.0 h1:dbKTrvD0klcbBV/h4AWJdMuZogJACoMlvWIWZ5b2xWg=
