@@ -295,7 +295,7 @@ func TestWellKnownSIDUserCanonicalStoreWide(t *testing.T) {
 	for _, e := range out {
 		users[s(e, "car_object")] = s(e, "user")
 	}
-	if users["process"] != "Local Service" || users["user_session"] != "Local Service" {
+	if users["process"] != "LOCAL SERVICE" || users["user_session"] != "LOCAL SERVICE" {
 		t.Errorf("canonical user: process=%v session=%v", users["process"], users["user_session"])
 	}
 }

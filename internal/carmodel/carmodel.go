@@ -96,6 +96,10 @@ func Objects() []string { return Load().Names }
 // linked to, where its object has them and its own are empty.
 func InheritedFromOwner() []string { return model.InheritedFromOwner() }
 
+// ServiceAccounts returns the accounts that Windows runs its own services under:
+// the name a row's `user` has for each, by its SID.
+func ServiceAccounts() map[string]string { return model.ServiceAccounts() }
+
 // StoreKey returns the key of a row in an object's table of a car.db.
 func StoreKey() string { return model.CarDBKey() }
 

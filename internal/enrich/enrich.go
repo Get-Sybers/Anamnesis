@@ -12,14 +12,11 @@
 package enrich
 
 import (
-	_ "embed"
 	"reflect"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
-
-	"gopkg.in/yaml.v3"
 
 	"github.com/Get-Sybers/Anamnesis/internal/car"
 	"github.com/Get-Sybers/Anamnesis/internal/carmodel"
@@ -49,27 +46,15 @@ func cloneEvent(ev car.Event) car.Event {
 	return out
 }
 
-// The well-known-account names are static data, loaded from data.yaml (embedded)
-// rather than hardcoded here.
-//
-//go:embed data.yaml
-var dataYAML []byte
-
-var wellKnownSIDs map[string]string
-
-// inheritFields is what a spoke may inherit from its owning process: the CAR
-// model says it, so that Byakugan's build fills a row by the same list.
-var inheritFields = carmodel.InheritedFromOwner()
-
-func init() {
-	var d struct {
-		WellKnownSIDs map[string]string `yaml:"well_known_sids"`
-	}
-	if err := yaml.Unmarshal(dataYAML, &d); err != nil {
-		panic("enrich: parsing data.yaml: " + err.Error())
-	}
-	wellKnownSIDs = d.WellKnownSIDs
-}
+// What enrichment knows of the model comes with it (internal/carmodel), so that
+// Byakugan's build says the same of a row.
+var (
+	// wellKnownSIDs is the one name of each account that Windows runs its own
+	// services under, by its SID.
+	wellKnownSIDs = carmodel.ServiceAccounts()
+	// inheritFields is what a spoke may inherit from its owning process.
+	inheritFields = carmodel.InheritedFromOwner()
+)
 
 // --- small helpers -----------------------------------------------------------
 

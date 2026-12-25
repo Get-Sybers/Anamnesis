@@ -22,6 +22,12 @@ All notable changes are documented here, following
   and each side used to write the list out for itself. It is in Byakugan's
   schema now, and `internal/store` creates its tables from what the pinned
   module gives. The file it writes is unchanged.
+- **The service accounts have the names Byakugan gives them.** `user` is `SYSTEM`,
+  `LOCAL SERVICE` or `NETWORK SERVICE` for `S-1-5-18`, `-19` and `-20`, where it was
+  `Local System`, `Local Service` or `Network Service`. The names are written once,
+  in Byakugan's model, and come with the CAR model. A `car.db` that is written
+  already keeps the old ones. Byakugan reads both alike, so a tree it builds does
+  not change. `internal/enrich/data.yaml` is gone.
 - **What a row inherits from its process comes from the model too.** The list
   was in `internal/enrich/data.yaml`, and Byakugan had its own. The two had
   drifted apart by one property, `uid`. It is written once now, with Byakugan's
