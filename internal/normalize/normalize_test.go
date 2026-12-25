@@ -1,6 +1,7 @@
 package normalize
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/Get-Sybers/Anamnesis/internal/car"
@@ -192,5 +193,34 @@ func TestAnamnesisFilesGuidIsTheFileObject(t *testing.T) {
 	}
 	if str(f1, "file_name") != "secret.docx" || i64(f1, "pid") != 10 {
 		t.Errorf("file_name=%v pid=%v", f1["file_name"], f1["pid"])
+	}
+}
+
+// A map can only name what the CAR model has. The committed table is checked as
+// it loads (the package would not start otherwise); these are the refusals.
+func TestAMapNamesOnlyWhatTheModelHas(t *testing.T) {
+	good := func() *carMap {
+		return &carMap{object: "process", action: "create", props: map[string]src{"exe": field("a"), "parent_guid": field("b")}}
+	}
+	if err := good().check(); err != nil {
+		t.Fatalf("a sound map: %v", err)
+	}
+	object, action, prop := good(), good(), good()
+	object.object = "proces"
+	action.action = "creat"
+	prop.props["command_lin"] = field("c")
+	for _, c := range []struct {
+		m    *carMap
+		want string
+	}{
+		{object, `no object "proces"`},
+		{action, `no action "creat" for process`},
+		{prop, `no property "command_lin" for process`},
+		{&carMap{variants: []variant{{m: good()}, {m: prop}}}, `no property "command_lin"`},
+		{&carMap{variants: []variant{{m: good()}}, def: action}, `no action "creat"`},
+	} {
+		if err := c.m.check(); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("check() = %v, want an error that says %s", err, c.want)
+		}
 	}
 }

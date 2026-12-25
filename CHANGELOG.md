@@ -17,6 +17,15 @@ All notable changes are documented here, following
   alphabetical order, the order of the store's columns) and actions are the
   ones the vendored copy held. The `go` directive rises to 1.27.5, which the
   module needs.
+- **The shape of `car.db` comes from the model too**: the row's key, the
+  12-column header and the `image_context` table. Byakugan reads this store,
+  and each side used to write the list out for itself. It is in Byakugan's
+  schema now, and `internal/store` creates its tables from what the pinned
+  module gives. The file it writes is unchanged.
+- **A mapping can only name what the CAR model has.** An object, an action or a
+  property in `internal/normalize/mappings.yaml` that the model does not have
+  is refused at load, like an unknown resolver or predicate. Before, a
+  misspelt property was dropped without a word when the row was stored.
 
 ### Added
 - The conformance gate of the get-sybers standard (DX_DFIR
