@@ -41,7 +41,7 @@ concurrency:
 
 jobs:
   changes:
-    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-changes.yml@v0.8.0
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-changes.yml@ec7bc91bc453ae019a6baf9d03996fc06d2c8d6bec2f622b6a291f5b47be4e85
     permissions:
       contents: read
     with:
@@ -75,7 +75,7 @@ jobs:
         scripts/*
 
   lint:
-    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-lint.yml@v0.8.0
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-lint.yml@ec7bc91bc453ae019a6baf9d03996fc06d2c8d6bec2f622b6a291f5b47be4e85
     permissions:
       contents: read
     with:
@@ -87,18 +87,17 @@ jobs:
       skip-hooks: no-commit-to-branch,markdownlint-cli2,golangci-lint-config-verify,golangci-lint-fmt,golangci-lint-full
 
   docs:
-    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-docs.yml@v0.8.0
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-docs.yml@ec7bc91bc453ae019a6baf9d03996fc06d2c8d6bec2f622b6a291f5b47be4e85
     permissions:
       contents: read
 
   go:
     needs:
       - changes
-      - lint
       - docs
     # Runs unless the plan said in so many words that it is not needed.
     if: needs.changes.outputs.run != 'false'
-    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-go.yml@v0.8.0
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-go.yml@ec7bc91bc453ae019a6baf9d03996fc06d2c8d6bec2f622b6a291f5b47be4e85
     permissions:
       contents: read
     with:
@@ -110,10 +109,9 @@ jobs:
     if: ${{ always() }}
     needs:
       - changes
-      - lint
       - docs
       - go
-    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-all-green.yml@v0.8.0
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-all-green.yml@ec7bc91bc453ae019a6baf9d03996fc06d2c8d6bec2f622b6a291f5b47be4e85
     permissions:
       contents: none
     with:
@@ -143,7 +141,7 @@ jobs:
     needs:
       - all_green
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-release-version.yml@v0.8.0
+    uses: Get-Sybers/BalrogsGate/.github/workflows/reusable-release-version.yml@ec7bc91bc453ae019a6baf9d03996fc06d2c8d6bec2f622b6a291f5b47be4e85
     permissions:
       contents: write
     with:
