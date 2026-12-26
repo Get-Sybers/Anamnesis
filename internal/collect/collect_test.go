@@ -1,6 +1,8 @@
 package collect
 
 import (
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -110,6 +112,15 @@ func (fakeEngine) RegistryValues(_ []string) ([]memprocfs.RegValue, error) {
 		ValueName: "ComputerName", ValueType: "REG_SZ", ValueData: "DESKTOP-8",
 		LastWrite: "2019-01-28T00:00:00+00:00",
 	}}, nil
+}
+
+func (fakeEngine) Hives() (map[uint64]string, error) {
+	return map[uint64]string{
+		0xffffd88bfd0e2000: `\REGISTRY\MACHINE\SYSTEM`,
+		0xffffe281a782c000: `\REGISTRY\USER\S-1-5-21-1-2-3-1001`,
+		0xffffe281a783d000: `\REGISTRY\USER\S-1-5-21-1-2-3-1002`,
+		0xffffe281a8610000: `\REGISTRY\A\{0bc904f4-7c4a-ab24-c89d-63df77a2528f}`,
+	}, nil
 }
 
 func (fakeEngine) Info() (map[string]string, error)          { return map[string]string{"Is64Bit": "True"}, nil }
@@ -235,4 +246,98 @@ func TestRunOneStallWatchdog(t *testing.T) {
 	if stalled || err != nil || len(recs) != 1 {
 		t.Fatalf("healthy collector misreported: stalled=%v err=%v recs=%d", stalled, err, len(recs))
 	}
+}
+
+// handleEngine is fakeEngine with other handles in the process.
+type handleEngine struct {
+	fakeEngine
+	handles []memprocfs.Handle
+}
+
+func (e handleEngine) Handles(pid uint32) ([]memprocfs.Handle, error) {
+	if pid != 10 {
+		return nil, nil
+	}
+	return e.handles, nil
+}
+
+// The file of a user's hive has one name for all users: whose it is tells the address.
+func TestCollectKeysOfUsers(t *testing.T) {
+	recs, err := collectKeys(handleEngine{handles: []memprocfs.Handle{
+		{Type: "Key", Name: `[ffffe281a782c000:00003448] ntuserdat\Software\Classes`},
+		{Type: "Key", Name: `\[ffffe281a783d000:00003448] ntuserdat\Software\Classes`},
+		{Type: "Key", Name: `[ffffe281a783d000:00000020] ntuserdat`},
+		{Type: "Key", Name: `[ffffd88bfd0e2000:80000218] SYSTEM\ControlSet001`},
+		{Type: "Key", Name: `[ffffe281a8610000:00000020] settingsdat\LocalState`},
+		{Type: "Key", Name: `[ffffe281a0000000:00000020] ntuserdat\Software`}, // not in the list
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got [][2]any
+	for _, r := range recs {
+		got = append(got, [2]any{r["Hive"], r["Key"]})
+	}
+	if want := [][2]any{
+		{`HKU\S-1-5-21-1-2-3-1001`, `Software\Classes`}, {`HKU\S-1-5-21-1-2-3-1002`, `Software\Classes`}, {`HKU\S-1-5-21-1-2-3-1002`, nil},
+		{"HKLM", `SYSTEM\ControlSet001`}, {"settingsdat", `LocalState`}, {"ntuserdat", "Software"},
+	}; !slices.Equal(got, want) {
+		t.Errorf("%q, want %q", got, want)
+	}
+}
+
+// FuzzCollectKeys: whatever the keys are called that a process holds open, each
+// handle is in one record, with its access and under its own name, no two
+// records are of one key, and the hive's address before a name changes nothing.
+func FuzzCollectKeys(f *testing.F) {
+	f.Add(`\[ffffd88bfd0e2000:80000218] SYSTEM\ControlSet001\Control\hivelist` + "\n" + `SYSTEM\ControlSet001\Control\hivelist`)
+	f.Add(`\REGISTRY\MACHINE\SOFTWARE\Classes` + "\n" + `\REGISTRY\USER\S-1-5-18` + "\n" + `\REGISTRY\USER\S-1-5-21-1-2-3-1001\Software` + "\n" + `\REGISTRY\USER`)
+	f.Add("[no end\n\n]\n[] ")
+	f.Fuzz(func(t *testing.T, names string) {
+		var eng handleEngine
+		var held uint64
+		for i, name := range strings.Split(names, "\n") {
+			if i == 64 {
+				break
+			}
+			eng.handles = append(eng.handles, memprocfs.Handle{Type: "Key", Name: name, GrantedAccess: 1 << i})
+			if name != "" {
+				held |= 1 << i
+			}
+			bare := strings.TrimLeft(name, `\`)
+			hive, key := splitRegistryPath(bare)
+			if h, k := splitRegistryPath(`\[ffffd88bfd0e2000:80000218] ` + bare); !strings.HasPrefix(bare, "[") && (h != hive || k != key) {
+				t.Errorf("%q is %q, %q with the hive's address and %q, %q without", bare, h, k, hive, key)
+			}
+		}
+		recs, err := collectKeys(eng)
+		if err != nil {
+			t.Fatal(err)
+		}
+		seen := map[[2]any]bool{}
+		for _, r := range recs {
+			access, id := r["GrantedAccess"].(uint64), [2]any{r["Hive"], r["Key"]}
+			if seen[id] {
+				t.Errorf("two records of the key %q", id)
+			}
+			seen[id] = true
+			key, _ := r["Key"].(string)
+			count := 0
+			for i, h := range eng.handles {
+				if access&(1<<i) != 0 {
+					count++
+					if held&(1<<i) == 0 || !strings.HasSuffix(h.Name, key) {
+						t.Errorf("the handle %q is counted for the key %q", h.Name, id)
+					}
+				}
+			}
+			if r["Handles"] != count || !slices.ContainsFunc(eng.handles, func(h memprocfs.Handle) bool { return h.Name == r["Path"] }) {
+				t.Errorf("%d handles have access to %v", count, r)
+			}
+			held &^= access
+		}
+		if held != 0 {
+			t.Errorf("handles %b of %q are in no record", held, names)
+		}
+	})
 }

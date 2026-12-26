@@ -2,6 +2,7 @@ package symbols
 
 import (
 	"encoding/binary"
+	"strings"
 	"testing"
 	"unicode/utf16"
 )
@@ -267,4 +268,75 @@ func TestAnchorMatch(t *testing.T) {
 			t.Errorf("anchorMatch(%q, %q) = %v, want %v", c.img, c.anchor, got, c.want)
 		}
 	}
+}
+
+// FuzzRecoverProcParams: whatever a process has in its memory, and it can write
+// there what it likes, the walk ends with fields within their limits and an
+// image path that is the anchor's, or with nothing at all.
+func FuzzRecoverProcParams(f *testing.F) {
+	// one run of memory from the lowest user address on: the PEB, the parameters
+	// at +0x100 with the image's name at an offset there, the strings behind them
+	const base, params, texts = 0x10000, 0x100, 0x100 + paramsScanWindow
+	memory := func(image int, wide bool) []byte {
+		m := make([]byte, texts)
+		binary.LittleEndian.PutUint32(m[pebProcessParams64:], base+params)
+		binary.LittleEndian.PutUint32(m[pebProcessParams32:], base+params)
+		text := func(off int, s string) {
+			b := utf16LE(s)
+			if length, buffer := uint16(len(b)), base+len(m); wide {
+				putUS64(m[params:texts], off, length, length+2, uint64(buffer))
+			} else {
+				putUS32(m[params:texts], off, length, length+2, uint32(buffer))
+			}
+			m = append(append(m, b...), 0, 0)
+		}
+		command, cwd, env := image+paramsCommandLine32-paramsImagePath32, image+paramsCwd32-paramsImagePath32, image+paramsEnv32-paramsImagePath32
+		if wide {
+			command, cwd, env = image+paramsCommandLine64-paramsImagePath64, image+paramsCwd64-paramsImagePath64, image+paramsEnv64-paramsImagePath64
+		}
+		text(image, `C:\a\b.exe`)
+		text(command, "b.exe \U0001F600")
+		text(cwd, `C:\a\`)
+		binary.LittleEndian.PutUint32(m[params+env:], uint32(base+len(m)))
+		return append(m, utf16LE("A=1\x00B=2\x00\x00")...)
+	}
+	for _, wide := range []bool{true, false} {
+		image := paramsImagePath32
+		if wide {
+			image = paramsImagePath64
+		}
+		f.Add(memory(image, wide), `c:/A/b.exe`)
+		f.Add(memory(image, wide), "")
+		f.Add(memory(image+0x30, wide), `\Device\HarddiskVolume2\a\b.exe`) // another build's layout
+	}
+	f.Fuzz(func(t *testing.T, mem []byte, anchor string) {
+		m := fakeMem{segs: map[uint64][]byte{base: mem}}
+		for bits, recover := range map[int]func() (ProcParamsResult, bool){
+			64: func() (ProcParamsResult, bool) { return RecoverProcParams(m, base, anchor) },
+			32: func() (ProcParamsResult, bool) { return RecoverProcParams32(m, base, anchor) },
+		} {
+			res, ok := recover()
+			if again, _ := recover(); again != res {
+				t.Errorf("%d bits: once %+v, then %+v", bits, res, again)
+			}
+			if !ok {
+				if res != (ProcParamsResult{}) {
+					t.Errorf("%d bits: nothing recovered, and %+v", bits, res)
+				}
+				continue
+			}
+			if anchor != "" && !anchorMatch(res.ImagePath, anchor) || !strings.ContainsAny(res.ImagePath, `\/`) && anchor == "" {
+				t.Errorf("%d bits: the image %q under the anchor %q", bits, res.ImagePath, anchor)
+			}
+			// a UTF-16 unit is three bytes of UTF-8 at the most
+			for what, s := range map[string]string{"image": res.ImagePath, "command line": res.CommandLine, "directory": res.Cwd, "environment": res.Env} {
+				if strings.ContainsRune(s, 0) || len(s) > maxUnicodeBytes/2*3 {
+					t.Errorf("%d bits: the %s has a NUL or %d bytes", bits, what, len(s))
+				}
+			}
+			if res.Method == "" || res.Confidence != BestEffort {
+				t.Errorf("%d bits: recovered by %q as %q", bits, res.Method, res.Confidence)
+			}
+		}
+	})
 }

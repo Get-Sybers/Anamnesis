@@ -640,7 +640,8 @@ func (e *vmmEngine) recoverProcessHead(entry *symbols.StoreEntry) bool {
 // references the recovered head into the writable signature store — in-image
 // authoring, the bridge from anchor recovery to build-time-style shipping. A
 // window is accepted only when it is unique in this image and the applier
-// resolves it back to the same head; wider windows are tried until one is.
+// resolves it back to the same head; wider windows are tried until one is, at a
+// limited number of sites.
 func (e *vmmEngine) authorHeadSignature(head uint64) {
 	image, base, ok := e.kernelImage()
 	if !ok {
@@ -656,9 +657,16 @@ func (e *vmmEngine) authorHeadSignature(head uint64) {
 	if guid, age, err := e.kernelCodeView(); err == nil {
 		sigName = fmt.Sprintf("%s.ref@%s-%d", headGlobal, guid, age)
 	}
+	// Each site costs searches of the whole image, and an image made for it has a
+	// million that are not unique. The first few of an honest one are enough.
+	const maxSites = 64
+	tried := 0
 	for _, h := range symbols.RIPTargetAll(image, base) {
 		if h.Target != head {
 			continue
+		}
+		if tried++; tried > maxSites {
+			break
 		}
 		for _, win := range []int{24, 32, 40} {
 			start := h.At - win
@@ -780,7 +788,7 @@ func (e *vmmEngine) recoverKdbgKeys(entry *symbols.StoreEntry, base, size uint64
 		return false
 	}
 	inSpan := func(va uint64) bool { return va > base && va-base < size }
-	for _, site := range symbols.FindKdbgCopySites(image, imgBase) {
+	for site := range symbols.FindKdbgCopySites(image, imgBase) {
 		if !inSpan(site.FlagVA) {
 			continue
 		}
@@ -1104,10 +1112,7 @@ func (e *vmmEngine) sweepPoolTag(ranges []symbols.VARange, tag [4]byte, deadline
 			if !deadline.IsZero() && time.Now().After(deadline) {
 				return hits, swept, true
 			}
-			n := uint64(poolSweepChunk)
-			if va+n > r.End {
-				n = r.End - va
-			}
+			n := min(poolSweepChunk, r.End-va) // va+chunk would wrap at the top of memory, and the sweep start again from 0
 			b, ok := e.readPadded(va, uint32(n))
 			if ok {
 				for _, off := range symbols.ScanPoolTag(b, tag) {

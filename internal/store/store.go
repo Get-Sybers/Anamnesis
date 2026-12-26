@@ -300,16 +300,15 @@ func bind(v any) any {
 	case float64:
 		return t
 	case json.Number:
-		if u, err := strconv.ParseUint(t.String(), 10, 64); err == nil {
-			if u <= math.MaxInt64 {
-				return int64(u)
+		if n, err := t.Int64(); err == nil {
+			return n
+		}
+		if strings.ContainsAny(t.String(), ".eE") {
+			if f, err := t.Float64(); err == nil {
+				return f
 			}
-			return t.String()
 		}
-		if f, err := t.Float64(); err == nil {
-			return f
-		}
-		return t.String()
+		return t.String() // an integer beyond int64: a float would round it
 	case string:
 		return t
 	case []any, map[string]any:

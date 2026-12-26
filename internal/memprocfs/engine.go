@@ -210,7 +210,13 @@ type Engine interface {
 	NetEntries() ([]NetEntry, error)
 	Services() ([]Service, error)
 	Drivers() ([]Driver, error)
+	// RegistryValues reads the values of curated keys. A target that ends in `\*`
+	// stands for each key directly below it.
 	RegistryValues(targets []string) ([]RegValue, error)
+	// Hives gives the kernel's path of each registry hive by its address, as
+	// `\REGISTRY\USER\S-1-5-21-1-2-3-1001`. The name of a key handle has the
+	// address, and of the path only the name of the file.
+	Hives() (map[uint64]string, error)
 	Info() (map[string]string, error) // Variable -> Value (windows.info)
 	Banners() ([]string, error)
 	MFT() ([]MFTRecord, error)

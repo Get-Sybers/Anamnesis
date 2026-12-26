@@ -198,7 +198,9 @@ Files now HAVE owners (handle enumeration — one CAR file event per
 (FILE_OBJECT, process), while `filescan` keeps contributing ownerless scan
 rows). `user_session` identity is the token AuthenticationId **LUID** (the real
 CAR `login_id`); process `user`/`sid` come natively from the token. Registry
-`user` on SID-form hives resolves through the image's own ProfileList mapping.
+`user` on SID-form hives resolves through the image's own ProfileList mapping; a
+key handle names its hive by the file, so the collector puts the kernel's path in
+its place, which has the SID.
 
 **Completeness (v0.4.0+):** a 10-agent per-object field audit drove every
 provably-fillable CAR property to filled — host identity (hostname/fqdn from the

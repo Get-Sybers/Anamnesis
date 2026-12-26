@@ -12,6 +12,7 @@
 package enrich
 
 import (
+	"cmp"
 	"reflect"
 	"regexp"
 	"sort"
@@ -24,7 +25,7 @@ import (
 )
 
 var (
-	reSIDHive        = regexp.MustCompile(`(?i)\\REGISTRY\\USER\\(S-1-5-[\d-]+?)(_Classes)?$`)
+	reSIDHive        = regexp.MustCompile(`(?i)(?:^HKU|\\REGISTRY\\USER)\\(S-1-5-[\d-]+?)(_Classes)?$`)
 	reProfileListSID = regexp.MustCompile(`(?i)\\ProfileList\\(S-1-5-[\d-]+)$`)
 )
 
@@ -208,7 +209,8 @@ func fillUserFromSIDHive(ev car.Event, sidUsers map[imgStr]string) {
 		return
 	}
 	if m := reSIDHive.FindStringSubmatch(value.Str(ev["hive"])); m != nil {
-		if u, ok := sidUsers[imgStr{img(ev), strings.ToUpper(m[1])}]; ok {
+		sid := strings.ToUpper(m[1])
+		if u := cmp.Or(wellKnownSIDs[sid], sidUsers[imgStr{img(ev), sid}]); u != "" {
 			ev["user"] = u
 		}
 	}

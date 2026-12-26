@@ -28,6 +28,10 @@ var reEpochZero = regexp.MustCompile(`^(1601-01-01|1970-01-01|0001-01-01|1600-12
 // Layer-4 protocol / address family from the Proto field ("TCPv4").
 var reProto = regexp.MustCompile(`(?i)^([a-z]+?)(v(4|6))?$`)
 
+// The end of the executable in an unquoted command line. An offset in a
+// lower-cased copy is none in the text: some letters (Ⱥ, İ) change their length.
+var reExe = regexp.MustCompile(`(?i)\.exe`)
+
 // winBasename is ntpath.basename: the part after the last \ or / (whole string
 // when neither is present).
 func winBasename(s string) string {
@@ -39,11 +43,8 @@ func winBasename(s string) string {
 
 // cleanTS returns a usable timestamp string, or nil (blank / epoch-zero sentinel).
 func cleanTS(v any) any {
-	if value.IsBlank(v) {
-		return nil
-	}
-	s := value.Str(v)
-	if reEpochZero.MatchString(s) {
+	s := value.Str(v) // blank for what is no text or number, too
+	if value.IsBlank(s) || reEpochZero.MatchString(s) {
 		return nil
 	}
 	return s
@@ -167,8 +168,8 @@ func (e exePathSrc) resolve(rec car.Record) any {
 		}
 		return strings.Trim(s, `"`)
 	}
-	if i := strings.Index(strings.ToLower(s), ".exe"); i >= 0 {
-		return s[:i+4]
+	if at := reExe.FindStringIndex(s); at != nil {
+		return s[:at[1]]
 	}
 	return strings.SplitN(s, " ", 2)[0]
 }

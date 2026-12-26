@@ -6,6 +6,100 @@ All notable changes are documented here, following
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-26
+
+Run it again over the images you have: rows were missing or wrong for all of them. The
+guid of a registry row is another one now, because its hive and key have another name.
+
+### Added
+
+- **Fuzz tests for what reads the evidence.** Whoever made a memory image can be the
+  attacker, so each decoder now has a test that feeds it inputs nobody thought of and
+  says what holds for every one: kernel code and signatures, the debugger data block,
+  the pool scan and its sweep plan, a process's parameters, SIDs, kernel PEs, the
+  offset and signature files, registry data and times, the collectors' records, the
+  links between rows, the store and its outputs. `go test ./...` runs their seeds and
+  every input that once broke something; `go test -fuzz` goes on from there.
+- **The practices of the [OpenSSF](https://openssf.org/).** Its Scorecard runs every
+  week and shows what it finds under *Security, Code scanning*. `SECURITY.md` says by
+  when a report is answered, and GitHub's form for a private report is switched on. The
+  scan reads a clone, because GitHub's archive of this repository leaves out `.github/`.
+
+### Changed
+
+- gomemprocfs is v0.3.0 (was v0.2.1), and Byakugan's model v0.4.1 (was v0.3.0). The output
+  folders are named by gopinfo v0.8.0, as in every other tool.
+- CI calls BalrogsGate v0.7.0 (was v0.6.0).
+
+### Fixed
+
+What an image could do to a run:
+
+- **An image could keep another from being looked at, by its name alone.** `a/b.raw`,
+  `a_b.raw` and `a b.raw` had one output folder, so the second counted as done. Each of
+  them has a hash of its path behind its name now. An image whose name is its own keeps
+  the folder it had.
+- **A registry value with a name of 512 bytes ended the run** (gomemprocfs v0.3.0).
+- **A service whose path has a letter such as `Ⱥ` ended the run** with a panic and
+  without a `car.db`, in a batch for all images after it too. In a path with `İ` the
+  executable's name was cut (`evil.ex`).
+- **A `KDBG` tag in the kernel image that was not the debugger data block was looked
+  at again and again, without end.** Every collector that needs the process list
+  stalled and was given up. One planted tag was enough.
+- **The registry's output was deleted when its first record was longer than 1 MiB.**
+  One large value under a `Run` key is enough for that. The length of a record no
+  longer matters.
+- A kernel image full of code that resembles the routine which decodes the debugger
+  data block took more than 1 GB of memory. The candidates are looked at one at a time.
+- A kernel image with many references to the head of the process list, none of them
+  unique, made the engine try each of them for a signature, which can take hours. Only
+  the first 64 are tried.
+- Processes in the topmost part of kernel memory made the pool-tag scan start again
+  from address 0, until its time ran out, and count its hits twice.
+
+What a run said wrongly:
+
+- **No registry row told whose it is.** The hive of a key that a process holds open was
+  the name of the hive's file, `ntuserdat` for every user, and two users' keys of one name
+  were one row. `hive` is `HKU\S-1-5-21-…-1001` now, or `HKLM` with the whole path in
+  `key`, and `user` is the name of the account. The profile list that says so gives rows of
+  its own, one for each account of the machine.
+- **Host name and domain were never taken from the registry**, so `hostname` and `fqdn`
+  were empty in every row. Their keys were asked for below `CurrentControlSet`, a link
+  that MemProcFS does not follow, and the name of every value ended in a NUL, so none
+  that was looked for matched. The keys are read from the control set that
+  `HKLM\SYSTEM\Select` names now, or from the lowest there is if it names none, and
+  `key` says which: `HKLM\SYSTEM\ControlSet001\…`. `value` and `guid` of a registry row
+  have no NUL any more.
+- **The command line of a process was never taken from MemProcFS**, which was asked for
+  a string it does not have, only from what the engine recovers by itself: nothing, on
+  an image of Windows Vista. `Recovery` names the command line only where it still comes
+  from there. `image_path` stays the path that the kernel has
+  (`\Device\HarddiskVolume2\…`): a process that has ended still has it, and no process
+  can forge its own.
+- **TCP states were off by one**: an established connection was `SYN_RCVD`, a listening
+  port had no state, and an outgoing connection in `SYN_SENT` was `LISTENING` and stored
+  as a socket instead of a flow. `CLOSED`, `FIN_WAIT2`, `CLOSING` and `LAST_ACK` are
+  named as well.
+- A time of "never", or one from overwritten memory, became a timestamp in a year
+  with five digits, which nothing that reads the store can parse. It is empty now.
+- Registry text lost every character beyond U+FFFF (an emoji, a rare Chinese
+  character), and of a `REG_MULTI_SZ` value only the first string was shown. Each
+  string is on its own line now.
+- A number in a record that no process ID or address can be, because it is negative or
+  too large, was converted to another one. It is none now. `"0042"` was read as octal,
+  as 34, and is 42.
+- A negative integer in a record was stored rounded, as a floating-point number, and a
+  time that is an object or a list as an empty text instead of none.
+- A signature for a kernel global was written but could never be found again if the
+  routine reads that global more than 64 bytes in, and it fitted no other build if the
+  routine names another global before it.
+- When MemProcFS fails to give its list of services or drivers, the collector says so;
+  the run ended with a panic.
+- `symrec` held the file's bytes in memory once for each section that claims them (a
+  4 MB file could take 260 GB), and resolved exports with an ordinal above 16383 to
+  the wrong function.
+
 ## [0.5.0] - 2026-12-26
 
 **The version goes back to 0.x, because Anamnesis is not at 1.0 yet.** 1.0.0 and 2.0.0

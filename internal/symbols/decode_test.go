@@ -1,6 +1,10 @@
 package symbols
 
-import "testing"
+import (
+	"bytes"
+	"encoding/binary"
+	"testing"
+)
 
 func TestAccessorDisplacement(t *testing.T) {
 	cases := []struct {
@@ -78,4 +82,49 @@ func TestRIPTargetNoMatch(t *testing.T) {
 	if _, _, ok := RIPTarget([]byte{0x48, 0x8B, 0x81, 0x00, 0x01, 0x00, 0x00, 0xC3}, 0x1000); ok {
 		t.Error("did not expect a RIP-relative match")
 	}
+}
+
+// FuzzDecodeCode: whatever bytes the image has for a routine, an offset or an
+// address is one the code names, and never one that lies outside it.
+func FuzzDecodeCode(f *testing.F) {
+	for _, code := range [][]byte{
+		// mov rax,[rcx+0x440]; ret
+		{0x48, 0x8B, 0x81, 0x40, 0x04, 0x00, 0x00, 0xC3},
+		// mov rax,[rcx+0x28]; ret
+		{0x48, 0x8B, 0x41, 0x28, 0xC3},
+		// endbr64; mov edi,edi; movzx eax,byte [rdx+0x87a]
+		{0xF3, 0x0F, 0x1E, 0xFA, 0x8B, 0xFF, 0x0F, 0xB6, 0x82, 0x7A, 0x08, 0x00, 0x00},
+		// mov rax,[rsp+0x10]: a SIB byte
+		{0x48, 0x8B, 0x84, 0x24, 0x10, 0x00, 0x00, 0x00, 0xC3},
+		// lea rcx,[rip+0x1234]; mov al,[rip-0x20]; movzx eax,word [rip+4]
+		{0x48, 0x8D, 0x0D, 0x34, 0x12, 0x00, 0x00, 0x8A, 0x05, 0xE0, 0xFF, 0xFF, 0xFF, 0x0F, 0xB7, 0x05, 0x04, 0x00, 0x00, 0x00},
+	} {
+		f.Add(code, uint64(0xFFFFF80001000000))
+	}
+	f.Fuzz(func(t *testing.T, code []byte, va uint64) {
+		if disp, ok := AccessorDisplacement(code); ok {
+			wide := binary.LittleEndian.AppendUint32(nil, uint32(disp))
+			if narrow := []byte{byte(disp)}; disp != 0 && !bytes.Contains(code, wide) && (int32(int8(disp)) != disp || !bytes.Contains(code, narrow)) {
+				t.Errorf("the offset %#x is nowhere in the code", disp)
+			}
+			if more, ok := AccessorDisplacement(append(bytes.Clone(code), 0xC3)); !ok || more != disp {
+				t.Errorf("the offset is %#x, with a ret behind it %#x (%v)", disp, more, ok)
+			}
+		}
+		hits, end := RIPTargetAll(code, va), 0
+		for _, h := range hits {
+			if h.At < end+6 || h.At > len(code) { // opcode, ModRM and disp32 are six bytes
+				t.Fatalf("a reference ends at %d, the one before at %d, the code at %d", h.At, end, len(code))
+			}
+			end = h.At
+			if want := va + uint64(end) + uint64(int64(int32(binary.LittleEndian.Uint32(code[end-4:])))); h.Target != want {
+				t.Errorf("the reference that ends at %d names %#x, its displacement %#x", end, h.Target, want)
+			}
+		}
+		// the first alone is the first of all, but for the one opcode it does not know
+		if target, at, ok := RIPTarget(code, va); !bytes.Contains(code, []byte{0x8A}) &&
+			(ok != (len(hits) > 0) || ok && (target != hits[0].Target || at != hits[0].At)) {
+			t.Errorf("RIPTarget = %#x, %d, %v; of all: %+v", target, at, ok, hits)
+		}
+	})
 }

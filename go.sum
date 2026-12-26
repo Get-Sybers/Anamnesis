@@ -1,7 +1,9 @@
-github.com/Get-Sybers/Byakugan/go v0.3.0 h1:awerH7ZxJYrkaimNltJXoW4K0MrPucQIO2+RvP89rDE=
-github.com/Get-Sybers/Byakugan/go v0.3.0/go.mod h1:YL+AoB0729Yqtmj6EcvA8seJ9qaNdvFvalfaxA9gVLM=
-github.com/Get-Sybers/gomemprocfs v0.2.1 h1:7VG1VYuiZUA/Gck8hM0aV7xdqqmht/PkpRaHVtVJ3Ko=
-github.com/Get-Sybers/gomemprocfs v0.2.1/go.mod h1:zfr92WEHEpQ8lCLlPLNNc5r+QWU7fQJo4qjbpzj1/ig=
+github.com/Get-Sybers/Byakugan/go v0.4.1 h1:pBab4a1zGR4ZTz8XGIOqVTCAycIm9HxxxzqOQaYLp0s=
+github.com/Get-Sybers/Byakugan/go v0.4.1/go.mod h1:YL+AoB0729Yqtmj6EcvA8seJ9qaNdvFvalfaxA9gVLM=
+github.com/Get-Sybers/gomemprocfs v0.3.0 h1:6ie98xT9ikSN/dOWOzn62q0LbWSxcEmuxRN6pOSp8og=
+github.com/Get-Sybers/gomemprocfs v0.3.0/go.mod h1:zfr92WEHEpQ8lCLlPLNNc5r+QWU7fQJo4qjbpzj1/ig=
+github.com/Get-Sybers/gopinfo v0.8.0 h1:16rBrfwysMwB0Vpvp4lkUPA4z13qaZFiPwIOEnDwo+M=
+github.com/Get-Sybers/gopinfo v0.8.0/go.mod h1:oYuVAeea9D7/yT5WcFwEnzPmdysUdQ6Omu2dI/+cLtE=
 github.com/dustin/go-humanize v1.1.0 h1:dbKTrvD0klcbBV/h4AWJdMuZogJACoMlvWIWZ5b2xWg=
 github.com/dustin/go-humanize v1.1.0/go.mod h1:hc1CvRkJMsgxqjmjMQF3QNRAZBwY8AXBAzKYoSX9sFI=
 github.com/ebitengine/purego v0.9.0 h1:mh0zpKBIXDceC63hpvPuGLiJ8ZAa3DfrFTudmfi8A4k=

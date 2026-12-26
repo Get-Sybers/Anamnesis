@@ -2,6 +2,7 @@ package profile
 
 import (
 	"math/rand"
+	"slices"
 	"testing"
 )
 
@@ -106,4 +107,57 @@ func TestColumnByteEntropy(t *testing.T) {
 	if ent[1] < 1.99 || ent[1] > 2.01 {
 		t.Errorf("4-value column entropy = %v, want ~2.0", ent[1])
 	}
+}
+
+// FuzzProfile: any region and any widths give a profile that ends: a result for
+// each width with enough rows, in order, with scores in their ranges, columns
+// that are of the row, and as the array's extent rows that agree in them.
+func FuzzProfile(f *testing.F) {
+	f.Add(synthArray(rand.New(rand.NewSource(6)), 24), uint8(8), uint16(64), uint8(8))
+	f.Add(make([]byte, 40), uint8(0), uint16(0), uint8(0)) // the defaults, on a constant stream
+	f.Add([]byte("abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcab"), uint8(1), uint16(9), uint8(1))
+	f.Fuzz(func(t *testing.T, data []byte, minWidth uint8, maxWidth uint16, align uint8) {
+		const eps = 1e-9
+		results := Profile(data, Options{MinWidth: int(minWidth), MaxWidth: int(maxWidth), Align: int(align)})
+		for i, r := range results {
+			if i > 0 && r.Width <= results[i-1].Width || len(data)/r.Width < 16 {
+				t.Errorf("width %d after %d, %d bytes", r.Width, results[max(i, 1)-1].Width, len(data))
+			}
+			if r.MinEntropy < 0 || r.MinEntropy > r.MeanEntropy+eps || r.MeanEntropy > 8+eps || r.Score != float64(len(r.ConstColumns)) {
+				t.Errorf("scores out of range: %+v", r)
+			}
+			if !slices.IsSorted(r.ConstColumns) || len(r.ConstColumns) > 0 && (r.ConstColumns[0] < 0 || r.ConstColumns[len(r.ConstColumns)-1] >= r.Width) {
+				t.Errorf("columns %v in a row of %d bytes", r.ConstColumns, r.Width)
+			}
+			for c, share := range BitConstancy(data, r.Width) {
+				if share < 0 || share > 1 {
+					t.Errorf("width %d: %v of the bits of column %d are constant", r.Width, share, c)
+				}
+			}
+		}
+		for lag, r := range Autocorrelation(data, int(maxWidth%256)) {
+			if r < -1-eps || r > 1+eps {
+				t.Errorf("autocorrelation %v at lag %d", r, lag)
+			}
+		}
+
+		fund, ok := Fundamental(results, 1)
+		if ok != slices.ContainsFunc(results, func(r WidthResult) bool { return len(r.ConstColumns) > 0 }) {
+			t.Errorf("Fundamental = %+v, %v of %+v", fund, ok, results)
+		}
+		if !ok {
+			return
+		}
+		start, end := Segment(data, fund.Width, fund.ConstColumns)
+		if start < 0 || end < start || end > len(data)/fund.Width {
+			t.Fatalf("the array is rows %d to %d of %d", start, end, len(data)/fund.Width)
+		}
+		for row := start; row < end; row++ {
+			for _, c := range fund.ConstColumns {
+				if data[row*fund.Width+c] != data[start*fund.Width+c] {
+					t.Errorf("rows %d and %d differ in column %d", start, row, c)
+				}
+			}
+		}
+	})
 }

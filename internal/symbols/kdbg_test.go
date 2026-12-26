@@ -1,7 +1,9 @@
 package symbols
 
 import (
+	"bytes"
 	"encoding/binary"
+	"slices"
 	"testing"
 )
 
@@ -70,19 +72,21 @@ func TestKdbgTagRejectsWrongKeys(t *testing.T) {
 	}
 }
 
+// copyDataBlock is a synthetic KdCopyDataBlock: the flag test, the block LEA, the
+// two key loads (Win8-style MOV + Win8.1-style XOR), the transform's BSWAP, RET.
+var copyDataBlock = []byte{
+	0x80, 0x3D, 0x10, 0x00, 0x00, 0x00, 0x00, // cmp byte [rip+0x10], 0
+	0x48, 0x8D, 0x05, 0x20, 0x00, 0x00, 0x00, // lea rax, [rip+0x20]      -> block
+	0x4C, 0x8B, 0x15, 0x30, 0x00, 0x00, 0x00, // mov r10, [rip+0x30]      -> key
+	0x48, 0x33, 0x15, 0x40, 0x00, 0x00, 0x00, // xor rdx, [rip+0x40]      -> key
+	0x48, 0x0F, 0xC8, // bswap rax
+	0xC3, // ret
+}
+
 func TestFindKdbgCopySites(t *testing.T) {
-	// A synthetic KdCopyDataBlock: the flag test, the block LEA, the two key
-	// loads (Win8-style MOV + Win8.1-style XOR), the transform's BSWAP, RET.
-	code := []byte{
-		0x80, 0x3D, 0x10, 0x00, 0x00, 0x00, 0x00, // cmp byte [rip+0x10], 0
-		0x48, 0x8D, 0x05, 0x20, 0x00, 0x00, 0x00, // lea rax, [rip+0x20]      -> block
-		0x4C, 0x8B, 0x15, 0x30, 0x00, 0x00, 0x00, // mov r10, [rip+0x30]      -> key
-		0x48, 0x33, 0x15, 0x40, 0x00, 0x00, 0x00, // xor rdx, [rip+0x40]      -> key
-		0x48, 0x0F, 0xC8, // bswap rax
-		0xC3, // ret
-	}
+	code := copyDataBlock
 	const base = 0x1000
-	sites := FindKdbgCopySites(code, base)
+	sites := slices.Collect(FindKdbgCopySites(code, base))
 	if len(sites) != 1 {
 		t.Fatalf("sites = %d, want 1", len(sites))
 	}
@@ -108,7 +112,81 @@ func TestFindKdbgCopySitesNeedsBswap(t *testing.T) {
 		0x48, 0x33, 0x15, 0x40, 0x00, 0x00, 0x00,
 		0xC3,
 	}
-	if sites := FindKdbgCopySites(code, 0x1000); len(sites) != 0 {
+	if sites := slices.Collect(FindKdbgCopySites(code, 0x1000)); len(sites) != 0 {
 		t.Fatalf("a window without BSWAP must not qualify: %+v", sites)
 	}
+}
+
+// FuzzKdbgBlock: a scan of any image, taken up again behind each block it finds
+// as the engine does, comes to an end, and each block is one. What the kernel's
+// encoder makes of any bytes, the decoder takes back.
+func FuzzKdbgBlock(f *testing.F) {
+	block := make([]byte, 0x40)
+	binary.LittleEndian.PutUint32(block[kdbgOwnerTagOffset:], KdbgOwnerTag)
+	binary.LittleEndian.PutUint32(block[kdbgOwnerTagOffset+4:], 0x360)
+	f.Add(block)
+	f.Add(append([]byte{0, 0, 0, 0}, append(block, block...)...))
+	f.Add(block[kdbgOwnerTagOffset:]) // a tag with no room for a block before it
+	f.Fuzz(func(t *testing.T, image []byte) {
+		for from := 0; ; {
+			off, ok := ScanKdbgTag(image, from)
+			if !ok {
+				break
+			}
+			if off < from {
+				t.Fatalf("asked for a block at or after %d, the scan gives the one at %d", from, off)
+			}
+			if off%4 != 0 || !KdbgTagOK(image[off:]) {
+				t.Errorf("no block starts at %d", off)
+			}
+			from = off + 4
+		}
+
+		const never, always, flagVA = 0x1122334455667788, 0x99AABBCCDDEEFF00, 0xFFFFF80300ABCDE0
+		encoded := bytes.Clone(image)
+		for i := 0; i+8 <= len(image); i += 8 {
+			binary.LittleEndian.PutUint64(encoded[i:], EncodeKdbgEntry(binary.LittleEndian.Uint64(image[i:]), never, always, flagVA))
+		}
+		if got := DecodeKdbg(encoded, never, always, flagVA); !bytes.Equal(got, image[:len(image)&^7]) {
+			t.Errorf("DecodeKdbg = %x, the block was %x", got, image)
+		}
+	})
+}
+
+// FuzzFindKdbgCopySites: each site of any code has the operands the consumer
+// takes from it, and each of them is the target of an instruction there.
+func FuzzFindKdbgCopySites(f *testing.F) {
+	f.Add(copyDataBlock, uint64(0x140001000))
+	f.Add(append(copyDataBlock[:len(copyDataBlock)-1:len(copyDataBlock)-1], copyDataBlock...), uint64(0x140001000))
+	f.Fuzz(func(t *testing.T, code []byte, base uint64) {
+		// target reports whether an instruction of seven bytes that has one of the
+		// opcodes, and tail bytes behind its displacement, names the address.
+		target := func(va uint64, tail int, opcodes ...byte) bool {
+			for end := 7; end <= len(code); end++ {
+				disp := int32(binary.LittleEndian.Uint32(code[end-tail-4:]))
+				if slices.Contains(opcodes, code[end-tail-6]) && base+uint64(end)+uint64(int64(disp)) == va {
+					return true
+				}
+			}
+			return false
+		}
+		for s := range FindKdbgCopySites(code, base) {
+			if len(s.Blocks) < 1 || len(s.Blocks) > 4 || len(s.Keys) < 2 || len(s.Keys) > 4 {
+				t.Errorf("a site with %d blocks and %d keys", len(s.Blocks), len(s.Keys))
+			}
+			if !target(s.FlagVA, 1, 0x80) {
+				t.Errorf("no test of the flag %#x", s.FlagVA)
+			}
+			for _, b := range s.Blocks {
+				if !target(b, 0, 0x8D) {
+					t.Errorf("no lea of the block %#x", b)
+				}
+			}
+			for _, k := range s.Keys {
+				if !target(k, 0, 0x8B, 0x33) {
+					t.Errorf("no load of the key %#x", k)
+				}
+			}
+		}
+	})
 }

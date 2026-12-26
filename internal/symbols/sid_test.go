@@ -1,7 +1,12 @@
 package symbols
 
 import (
+	"bytes"
 	"encoding/binary"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -107,4 +112,48 @@ func TestDecodeSID(t *testing.T) {
 			}
 		})
 	}
+}
+
+// FuzzDecodeSID: a SID read out of any buffer has the documented string form and
+// says all that the buffer said: the ASCII form is its start, the binary form can
+// be built again from it. A sweep gives each SID once, and the pick is one of them.
+func FuzzDecodeSID(f *testing.F) {
+	form := regexp.MustCompile(`^S-1-([0-9]+|0x[0-9A-F]{12})(-[0-9]+)*$`)
+	f.Add(append([]byte("S-1-5-21-1004336348-1177238915-682003330-1001"), 0, 'X'))
+	f.Add(binarySID(1, 5, 5, 21, 1004336348, 1177238915, 682003330, 1001))
+	f.Add(binarySID(1, 1, 1<<33, 7))
+	f.Add(slices.Concat([]byte{0xde, 0xad, 0xbe, 0xef}, binarySID(1, 1, 5, 18), binarySID(1, 1, 16, 8192), binarySID(1, 1, 5, 18)))
+	f.Fuzz(func(t *testing.T, raw []byte) {
+		binaryForm := func(sid string) []byte {
+			parts := strings.Split(sid, "-")[2:]
+			authority, err := strconv.ParseUint(parts[0], 0, 48)
+			if err != nil {
+				t.Fatalf("%q: %v", sid, err)
+			}
+			var subs []uint32
+			for _, p := range parts[1:] {
+				sub, err := strconv.ParseUint(p, 10, 32)
+				if err != nil {
+					t.Fatalf("%q: %v", sid, err)
+				}
+				subs = append(subs, uint32(sub))
+			}
+			return binarySID(1, byte(len(subs)), authority, subs...)
+		}
+		if sid, ok := DecodeSID(raw); ok != (sid != "") {
+			t.Errorf("DecodeSID = %q, %v", sid, ok)
+		} else if ok && (!form.MatchString(sid) || !bytes.HasPrefix(raw, []byte(sid)) && !bytes.HasPrefix(raw, binaryForm(sid))) {
+			t.Errorf("DecodeSID = %q", sid)
+		}
+
+		sids := ScanSIDs(raw)
+		for i, sid := range sids {
+			if slices.Contains(sids[:i], sid) || !form.MatchString(sid) || !bytes.Contains(raw, binaryForm(sid)) {
+				t.Errorf("the sweep gives %q, twice or without its bytes: %q", sid, sids)
+			}
+		}
+		if sid, method := PickUserSID(sids, nil); (sid != "") != (method != "") || sid != "" && !slices.Contains(sids, sid) {
+			t.Errorf("PickUserSID = %q, %q out of %q", sid, method, sids)
+		}
+	})
 }
