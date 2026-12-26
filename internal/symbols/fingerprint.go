@@ -27,12 +27,14 @@ type Signature struct {
 // BuildSignature derives a masked signature from a routine's leading bytes:
 // it locates the routine's first RIP-relative operand (the reference to the
 // named global), pins the whole window up to and including that instruction,
-// and wildcards exactly the disp32 — the four bytes that move with the global
-// across builds. This is what makes a harvested signature generalise: the code
-// shape is pinned, the build-specific address is not. ok=false when no RIP
-// operand is found in the window (nothing build-portable to key on).
+// and wildcards exactly its disp32 and those of the operands passed over before
+// it — the bytes that move with the globals across builds. This is what makes a
+// harvested signature generalise: the code shape is pinned, the build-specific
+// addresses are not. ok=false when no RIP operand is found in the window
+// (nothing build-portable to key on).
 func BuildSignature(name, global string, code []byte, byteOperand bool) (Signature, bool) {
-	for _, h := range RIPTargetAll(code, 0) {
+	hits := RIPTargetAll(code, 0)
+	for n, h := range hits {
 		if byteOperand && !h.Byte {
 			continue
 		}
@@ -47,8 +49,10 @@ func BuildSignature(name, global string, code []byte, byteOperand bool) (Signatu
 		for i := range mask {
 			mask[i] = 0xFF
 		}
-		for i := dispStart; i < h.At; i++ {
-			mask[i] = 0x00 // wildcard the RIP displacement
+		for _, ref := range hits[:n+1] {
+			for i := ref.At - 4; i < ref.At; i++ {
+				mask[i] = 0x00 // wildcard the RIP displacement
+			}
 		}
 		return Signature{Name: name, Global: global, Pattern: pat, Mask: mask, ByteOperand: byteOperand}, true
 	}
@@ -121,12 +125,10 @@ func RecoverGlobalByFingerprint(text []byte, textVA uint64, sig Signature) (glob
 		return 0, false
 	}
 	// Scan a bounded window from the match site — the RIP reference is within
-	// the fingerprinted region, not the whole function.
+	// the fingerprinted region, not the whole function. A harvested pattern ends
+	// with that reference, so the window is never shorter than the pattern.
 	const window = 64
-	end := off + window
-	if end > len(text) {
-		end = len(text)
-	}
+	end := min(off+max(window, len(sig.Pattern)), len(text))
 	for _, h := range RIPTargetAll(text[off:end], matchVA) {
 		if sig.ByteOperand && !h.Byte {
 			continue

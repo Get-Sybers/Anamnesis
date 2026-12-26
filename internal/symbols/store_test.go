@@ -1,8 +1,10 @@
 package symbols
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -212,4 +214,55 @@ func TestGlobalsAreRVAKeyed(t *testing.T) {
 	if rva, _ := legacy.Global("G"); rva != 0x4321 || len(legacy.Globals) != 1 {
 		t.Fatalf("upgrade produced (%#x, %d entries), want (0x4321, 1)", rva, len(legacy.Globals))
 	}
+}
+
+// FuzzReadStoredOffsets: a store file is an entry of the build that was asked
+// for, with offsets, or it is a miss, and an entry is read as it was written.
+func FuzzReadStoredOffsets(f *testing.F) {
+	e := testEntry()
+	e.Undecodable, e.Globals = []string{"PsIsProtectedProcess"}, []RecoveredGlobal{{Name: "ObHeaderCookie", RVA: 0x1234, Confidence: BestEffort}}
+	raw, err := json.Marshal(e)
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Add(raw)
+	f.Add([]byte(strings.Replace(string(raw), `"age":1`, `"age":2`, 1))) // another build's
+	f.Add([]byte(`{"offsets":[{}]}`))
+	key := StoreKey{e.Module, e.GUID, e.Age}
+	dir := f.TempDir()
+	path := filepath.Join(dir, storeFileName(key))
+	f.Fuzz(func(t *testing.T, raw []byte) {
+		if err := os.WriteFile(path, raw, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		e, err := ReadStoredOffsets(dir, key)
+		if err != nil {
+			if e != nil {
+				t.Errorf("a miss (%v), and %+v", err, e)
+			}
+			return
+		}
+		if !strings.EqualFold(e.Module, key.Module) || !strings.EqualFold(e.GUID, key.GUID) || e.Age != key.Age || len(e.Offsets) == 0 {
+			t.Fatalf("an entry of another build, or without offsets: %+v", e)
+		}
+		// an image that adds nothing changes nothing but the time
+		merged, improved := Merge(e, key, e.Offsets, e.Undecodable, "2026-12-26T00:00:00Z")
+		if improved || merged.Complete(battery()) != e.Complete(battery()) {
+			t.Errorf("merged with itself, %+v became %+v (%v)", e, merged, improved)
+		}
+		for _, o := range merged.Offsets {
+			if _, ok := e.Offset(o.Func); !ok {
+				t.Errorf("the offset of %q came from nowhere", o.Func)
+			}
+		}
+		if MergeGlobal(merged, RecoveredGlobal{Name: "ObHeaderCookie", RVA: 1}); len(merged.Globals) == 0 {
+			t.Error("a recovered global was not kept")
+		}
+		if err := WriteStoredOffsets(dir, *merged); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := ReadStoredOffsets(dir, key); err != nil || !reflect.DeepEqual(got, merged) {
+			t.Errorf("written %+v, read %+v, %v", merged, got, err)
+		}
+	})
 }

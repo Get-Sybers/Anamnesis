@@ -13,12 +13,14 @@
 package memprocfs
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	mp "github.com/Get-Sybers/gomemprocfs"
@@ -188,6 +190,15 @@ func copyFile(src, dst string) error {
 
 // --- processes ---------------------------------------------------------------
 
+// The strings a process is asked for.
+const (
+	// The path the kernel has, not the user's. That one is read from the process's own
+	// memory: it is gone when the process has ended, the process can forge it, and
+	// fillProcess could not hold what it reads there against it.
+	stringPathKernel = mp.ProcessInformationOptStringPathKernel
+	stringCmdline    = mp.ProcessInformationOptStringCmdline
+)
+
 func (e *vmmEngine) Processes() ([]Process, error) {
 	if e.procCache != nil {
 		return e.procCache, nil
@@ -208,8 +219,8 @@ func (e *vmmEngine) Processes() ([]Process, error) {
 			// MemProcFS falls back to the bare image NAME for kernel-side
 			// processes (System, Registry); a value without a separator is not
 			// a path — image_path stays honestly null, the name lives in exe.
-			Path:           pathOnly(e.str(pi.PID, mp.ProcessInformationOptStringPathUserImage)),
-			CommandLine:    e.str(pi.PID, mp.ProcessInformationOptStringCmdline),
+			Path:           pathOnly(e.str(pi.PID, stringPathKernel)),
+			CommandLine:    e.str(pi.PID, stringCmdline),
 			SID:            e.str(pi.PID, mp.ProcessInformationOptStringSID),
 			SessionID:      int(pi.Win.SessionID),
 			IntegrityLevel: integrityLevel(pi.Win.IntegrityLevel),
@@ -431,11 +442,9 @@ func (e *vmmEngine) keyLastWrite(keyPath string) string {
 	if err != nil {
 		return ""
 	}
-	// Sub-key names come back NUL-terminated from the enum buffer; trim before
-	// comparing or the leaf never matches.
 	leaf := keyPath[i+1:]
 	for _, k := range subs {
-		if strings.EqualFold(strings.TrimRight(k.Name, "\x00 "), leaf) && k.LastWriteTime != 0 {
+		if strings.EqualFold(registryName(k.Name), leaf) && k.LastWriteTime != 0 {
 			return fileTimeToISO(k.LastWriteTime)
 		}
 	}
@@ -642,6 +651,9 @@ func (e *vmmEngine) Services() ([]Service, error) {
 	if err != nil {
 		return nil, err
 	}
+	if sl == nil { // the binding's way to say that the call failed
+		return nil, errors.New("MemProcFS gave no service list")
+	}
 	out := make([]Service, 0, len(sl.Entries))
 	for _, s := range sl.Entries {
 		out = append(out, Service{
@@ -660,6 +672,9 @@ func (e *vmmEngine) Drivers() ([]Driver, error) {
 	if err != nil {
 		return nil, err
 	}
+	if dl == nil { // as in Services
+		return nil, errors.New("MemProcFS gave no driver list")
+	}
 	out := make([]Driver, 0, len(dl.Entries))
 	for _, d := range dl.Entries {
 		out = append(out, Driver{Offset: d.Va, Name: d.Name, Path: d.Path,
@@ -670,33 +685,101 @@ func (e *vmmEngine) Drivers() ([]Driver, error) {
 }
 
 // RegistryValues reads the curated keys. MemProcFS registry paths are hive-rooted
-// (e.g. "HKLM\SOFTWARE\..."); each target is tried under a few roots.
-// TODO(on-target): confirm the exact path roots and add per-value LastWriteTime
-// (via the parent key), and SID->name via ProfileList.
+// (e.g. "HKLM\SOFTWARE\..."); each target is tried under a few roots, but one below
+// the current control set in the one place where it is.
+// TODO(on-target): confirm the exact path roots.
 func (e *vmmEngine) RegistryValues(targets []string) ([]RegValue, error) {
+	type place struct{ hive, key string }
 	var out []RegValue
+	read := func(p place) bool {
+		vals, err := e.vmm.GetRegistryValues(p.key)
+		if err != nil || len(vals) == 0 {
+			return false
+		}
+		lastWrite := e.keyLastWrite(p.key)
+		for _, v := range vals {
+			out = append(out, RegValue{
+				Hive: p.hive, Key: p.key, ValueName: registryName(v.Name),
+				ValueType: regType(v.Type), ValueData: regData(v.Type, v.Data),
+				LastWrite: lastWrite,
+			})
+		}
+		return true
+	}
 	roots := []string{`HKLM\SOFTWARE\`, `HKLM\SYSTEM\`, `HKLM\`}
+	controlSet := sync.OnceValue(e.controlSet)
 	for _, t := range targets {
-		for _, root := range roots {
-			full := root + t
-			vals, err := e.vmm.GetRegistryValues(full)
-			if err != nil || len(vals) == 0 {
+		t, below := strings.CutSuffix(t, `\*`)
+		var places []place
+		if rest, ok := strings.CutPrefix(t, `System\CurrentControlSet\`); !ok {
+			for _, root := range roots {
+				places = append(places, place{root + strings.SplitN(t, `\`, 2)[0], root + t})
+			}
+		} else if set := controlSet(); set != "" {
+			places = []place{{systemHive, systemHive + `\` + set + `\` + rest}}
+		}
+		for _, p := range places {
+			if !below {
+				if read(p) {
+					break // first place that resolved wins
+				}
 				continue
 			}
-			hive := strings.SplitN(t, `\`, 2)[0]
-			lastWrite := e.keyLastWrite(full)
-			for _, v := range vals {
-				out = append(out, RegValue{
-					Hive: root + hive, Key: full, ValueName: v.Name,
-					ValueType: regType(v.Type), ValueData: regData(v.Type, v.Data),
-					LastWrite: lastWrite,
-				})
+			subs, _ := e.vmm.GetRegistrySubKeys(p.key) // of a key that is not there there are none
+			for _, k := range subs {
+				read(place{p.hive, p.key + `\` + registryName(k.Name)})
 			}
-			break // first root that resolved wins
+			if len(subs) > 0 {
+				break
+			}
 		}
 	}
 	return out, nil
 }
+
+func (e *vmmEngine) Hives() (map[uint64]string, error) {
+	hives, err := e.vmm.GetRegistryHives()
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[uint64]string, len(hives))
+	for _, h := range hives {
+		out[h.BaseAddress] = registryName(h.Path)
+	}
+	return out, nil
+}
+
+const systemHive = `HKLM\SYSTEM`
+
+// controlSet names the key below HKLM\SYSTEM that CurrentControlSet stands for, "" when
+// there is none. Windows makes that link anew at every boot, and MemProcFS does not
+// follow it: read through the link, a key has no values.
+func (e *vmmEngine) controlSet() string {
+	var named string
+	vals, _ := e.vmm.GetRegistryValues(systemHive + `\Select`) // without it the keys decide
+	for _, v := range vals {
+		if registryName(v.Name) == "Current" {
+			named = controlSetName(v.Type, v.Data)
+		}
+	}
+	subs, _ := e.vmm.GetRegistrySubKeys(systemHive)
+	keys := make([]string, len(subs))
+	for i, k := range subs {
+		keys[i] = registryName(k.Name)
+	}
+	set := currentControlSet(named, keys)
+	switch {
+	case set == "":
+		fmt.Fprintf(os.Stderr, "[anamnesis] %s has no control set - the keys below CurrentControlSet are not read\n", systemHive)
+	case set != named:
+		fmt.Fprintf(os.Stderr, "[anamnesis] %s\\Select names no control set that is there (%q) - reading the lowest that is, %s\n", systemHive, named, set)
+	}
+	return set
+}
+
+// registryName is the name of a key or a value without the NUL that it comes back with
+// from the enum buffer: with it, no name that is looked for ever matches.
+func registryName(s string) string { return strings.TrimRight(s, "\x00") }
 
 func (e *vmmEngine) Info() (map[string]string, error) {
 	get := func(o mp.ConfigOpt) uint64 { v, _ := e.vmm.ConfigGet(o); return v }
@@ -826,23 +909,6 @@ func leU64(b []byte) uint64 {
 	return v
 }
 
-// fileTimeToISO converts a Windows FILETIME (100ns since 1601-01-01) to RFC3339
-// UTC, or "" for the zero/sentinel value.
-func fileTimeToISO(ft uint64) string {
-	if ft == 0 {
-		return ""
-	}
-	const ftPerSec = 10000000
-	const epochDiff = 11644473600 // seconds between 1601-01-01 and 1970-01-01
-	secs := int64(ft/ftPerSec) - epochDiff
-	nsec := int64(ft%ftPerSec) * 100
-	t := time.Unix(secs, nsec).UTC()
-	if t.Year() < 1970 {
-		return ""
-	}
-	return t.Format(time.RFC3339)
-}
-
 func netProto(text string) string {
 	f := strings.Fields(text)
 	if len(f) > 0 {
@@ -855,24 +921,34 @@ func netProto(text string) string {
 	return "TCP"
 }
 
-// tcpState maps the Windows MIB_TCP_STATE value MemProcFS reports.
+// tcpState names the state of a TCP endpoint. MemProcFS hands on the number that
+// the kernel has (szSTATES in its vmmnet.c), which is not the MIB_TCP_STATE of the
+// IP helper API: that one counts from 1.
 func tcpState(s uint32) string {
 	switch s {
-	case 2:
+	case 0:
+		return "CLOSED"
+	case 1:
 		return "LISTENING"
-	case 5:
-		return "ESTABLISHED"
-	case 3:
+	case 2:
 		return "SYN_SENT"
-	case 4:
+	case 3:
 		return "SYN_RCVD"
-	case 6:
+	case 4:
+		return "ESTABLISHED"
+	case 5:
 		return "FIN_WAIT1"
-	case 8:
+	case 6:
+		return "FIN_WAIT2"
+	case 7:
 		return "CLOSE_WAIT"
+	case 8:
+		return "CLOSING"
+	case 9:
+		return "LAST_ACK"
 	case 12:
 		return "TIME_WAIT"
-	default:
+	default: // 13 is a UDP endpoint
 		return ""
 	}
 }
@@ -954,28 +1030,4 @@ func regType(t uint32) string {
 	default:
 		return fmt.Sprintf("REG_TYPE_%d", t)
 	}
-}
-
-func regData(t uint32, data []byte) string {
-	switch t {
-	case 1, 2, 7: // REG_SZ / REG_EXPAND_SZ / REG_MULTI_SZ
-		return utf16LE(data)
-	case 4: // REG_DWORD (little-endian)
-		if len(data) >= 4 {
-			return fmt.Sprintf("%d", uint32(data[0])|uint32(data[1])<<8|uint32(data[2])<<16|uint32(data[3])<<24)
-		}
-	}
-	return fmt.Sprintf("%x", data)
-}
-
-func utf16LE(b []byte) string {
-	var sb strings.Builder
-	for i := 0; i+1 < len(b); i += 2 {
-		c := rune(uint16(b[i]) | uint16(b[i+1])<<8)
-		if c == 0 {
-			break
-		}
-		sb.WriteRune(c)
-	}
-	return sb.String()
 }

@@ -1,7 +1,10 @@
 package collect
 
 import (
+	"fmt"
+	"os"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/Get-Sybers/Anamnesis/internal/car"
@@ -210,6 +213,10 @@ func collectKeys(eng memprocfs.Engine) ([]car.Record, error) {
 	if err != nil {
 		return nil, err
 	}
+	hives, err := eng.Hives()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[anamnesis] no list of registry hives - keys of all users have the name of the hive's file: %v\n", err)
+	}
 	var recs []car.Record
 	for _, p := range procs {
 		hs, err := eng.Handles(p.PID)
@@ -229,7 +236,7 @@ func collectKeys(eng memprocfs.Engine) ([]car.Record, error) {
 			if h.Type != "Key" || h.Name == "" {
 				continue
 			}
-			hive, key := splitRegistryPath(h.Name)
+			hive, key := splitRegistryPath(kernelName(h.Name, hives))
 			id := hive + "\x00" + key
 			if a, ok := byKey[id]; ok {
 				a.access |= h.GrantedAccess
@@ -249,6 +256,24 @@ func collectKeys(eng memprocfs.Engine) ([]car.Record, error) {
 		}
 	}
 	return recs, nil
+}
+
+// kernelName gives a key handle the kernel's name for its key, where the hive is one of
+// the machine or of a user. The name that it has is that of the hive's file, which is
+// ntuser.dat for every user; which one it is only the address before the name tells.
+func kernelName(name string, hives map[uint64]string) string {
+	note, rest, ok := strings.Cut(strings.TrimPrefix(name, `\`), "] ")
+	at, _, _ := strings.Cut(strings.TrimPrefix(note, "["), ":")
+	va, err := strconv.ParseUint(at, 16, 64)
+	path := hives[va]
+	if !ok || !strings.HasPrefix(note, "[") || err != nil ||
+		!strings.HasPrefix(path, `\REGISTRY\MACHINE\`) && !strings.HasPrefix(path, `\REGISTRY\USER\`) {
+		return name
+	}
+	if _, key, ok := strings.Cut(strings.TrimPrefix(rest, `\`), `\`); ok {
+		return path + `\` + key
+	}
+	return path
 }
 
 // splitRegistryPath maps a key-handle name onto the analyst's hive + key.

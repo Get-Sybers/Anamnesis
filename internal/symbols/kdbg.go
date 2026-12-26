@@ -2,6 +2,7 @@ package symbols
 
 import (
 	"encoding/binary"
+	"iter"
 	"math/bits"
 )
 
@@ -75,12 +76,14 @@ func ScanKdbgTag(image []byte, from int) (blockOff int, ok bool) {
 	if from < 0 {
 		from = 0
 	}
-	for p := (from + 3) &^ 3; p+4 <= len(image); p += 4 {
+	// From the tag of the first block that starts there, not from the first tag:
+	// that one may be of the block before, and a caller that goes on behind a
+	// rejected block would be given it again and again.
+	for p := (from+3)&^3 + kdbgOwnerTagOffset; p+4 <= len(image); p += 4 {
 		if binary.LittleEndian.Uint32(image[p:]) != KdbgOwnerTag {
 			continue
 		}
-		b := p - kdbgOwnerTagOffset
-		if b >= 0 && KdbgTagOK(image[b:]) {
+		if b := p - kdbgOwnerTagOffset; KdbgTagOK(image[b:]) {
 			return b, true
 		}
 	}
@@ -110,8 +113,12 @@ const kdbgCopyWindow = 0x140
 // candidate combination is proven or discarded by the decoded block's own
 // "KDBG" tag, never trusted from the match alone — so the whole image is
 // scanned uncapped: a cap here would let false positives hide the real site.
-func FindKdbgCopySites(image []byte, base uint64) []KdbgCopySite {
-	var sites []KdbgCopySite
+// They are given one at a time: an image made to fool the scan holds millions.
+func FindKdbgCopySites(image []byte, base uint64) iter.Seq[KdbgCopySite] {
+	return func(yield func(KdbgCopySite) bool) { findKdbgCopySites(image, base, yield) }
+}
+
+func findKdbgCopySites(image []byte, base uint64, yield func(KdbgCopySite) bool) {
 	for p := 0; p+7 <= len(image); p++ {
 		if image[p] != 0x80 || image[p+1] != 0x3D {
 			continue
@@ -148,11 +155,10 @@ func FindKdbgCopySites(image []byte, base uint64) []KdbgCopySite {
 				}
 			}
 		}
-		if len(site.Blocks) >= 1 && len(site.Keys) >= 2 {
-			sites = append(sites, site)
+		if len(site.Blocks) >= 1 && len(site.Keys) >= 2 && !yield(site) {
+			return
 		}
 	}
-	return sites
 }
 
 // hasBswap64 reports a REX.W/REX.WB bswap r64 (48|49 0F C8+r) in code.

@@ -113,11 +113,12 @@ func PlanPoolSweep(vas []uint64, margin, mergeGap, totalCap uint64) (ranges []VA
 			if start > va { // underflow
 				start = 0
 			}
-			end := va + margin + PoolChunkAlign
+			end := (va+margin)&^uint64(PoolChunkAlign-1) + PoolChunkAlign
 			if end < va { // overflow
-				end = ^uint64(0)
+				end = ^uint64(PoolChunkAlign - 1)
 			}
-			if n := len(out); n > 0 && start <= out[n-1].End+mergeGap {
+			// The gap is a difference: End+mergeGap would wrap at the top of memory.
+			if n := len(out); n > 0 && (start <= out[n-1].End || start-out[n-1].End <= mergeGap) {
 				if end > out[n-1].End {
 					total += end - out[n-1].End
 					out[n-1].End = end

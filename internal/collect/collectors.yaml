@@ -34,6 +34,7 @@ registry_targets:
   - Microsoft\Windows\CurrentVersion\Explorer\Shell Folders
   - Microsoft\Windows NT\CurrentVersion\Winlogon
   - Microsoft\Windows NT\CurrentVersion\ProfileList
+  - Microsoft\Windows NT\CurrentVersion\ProfileList\*
   - System\CurrentControlSet\Control\ComputerName\ComputerName
   - System\CurrentControlSet\Control\ComputerName\ActiveComputerName
   - System\CurrentControlSet\Services\Tcpip\Parameters

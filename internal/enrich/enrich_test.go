@@ -2,6 +2,8 @@ package enrich
 
 import (
 	"fmt"
+	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/Get-Sybers/Anamnesis/internal/car"
@@ -186,6 +188,15 @@ func TestRegistryUserFromSIDHiveViaProfileList(t *testing.T) {
 		"ValueData": "cmd.exe", "ValueType": "REG_SZ", "LastWrite": "2019-01-29"}))
 	if sidRow["user"] != nil {
 		t.Errorf("sid hive user should be nil at normalize, got %v", sidRow["user"])
+	}
+	handle := tag(normalize.Normalize("windows.anamnesis.keys", car.Record{
+		"OwnerOffset": 1, "PID": 4, "Hive": `HKU\S-1-5-21-1474204758-2504895174-1356074821-1001`, "Key": `Software\Handle`}))
+	service := tag(normalize.Normalize("windows.anamnesis.keys", car.Record{
+		"OwnerOffset": 1, "PID": 4, "Hive": `HKU\S-1-5-20`, "Key": `Software\Service`}))
+	for _, ev := range Enrich([]car.Event{profile, handle, service}) {
+		if want := map[string]string{`Software\Handle`: "Steve", `Software\Service`: "NETWORK SERVICE"}[s(ev, "key")]; want != "" && s(ev, "user") != want {
+			t.Errorf("%s: user=%v want %s", s(ev, "key"), ev["user"], want)
+		}
 	}
 	out := Enrich([]car.Event{profile, sidRow, classes})
 	byKey := map[string]car.Event{}
@@ -526,4 +537,84 @@ func TestLoginSuccessfulTrueByExistence(t *testing.T) {
 	if b["login_successful"] != true {
 		t.Error("built-in session login_successful should be true")
 	}
+}
+
+// FuzzEnrich: however processes and what belongs to them share PIDs, addresses
+// and times, a link names a process that is there and that the evidence allows:
+// by its address if it is called definitive, else by its PID and not from later
+// than the event. Nothing appears twice, and the answer is the same each time.
+func FuzzEnrich(f *testing.F) {
+	plugins := []string{"processes", "terminated", "threads", "modules", "access", "files", "sessions", "registry", "MFTScan"}
+	// a row is five bytes: plugin, PID, parent's PID, address and second, 0 for one the evidence lacks
+	f.Add([]byte{0, 4, 0, 10, 1, 0, 8, 4, 11, 2, 0, 8, 4, 12, 9, 2, 8, 0, 11, 5, 2, 8, 0, 0, 5, 4, 8, 4, 12, 0})
+	f.Add([]byte{0, 8, 4, 11, 2, 6, 8, 0, 11, 3, 6, 8, 0, 11, 2, 7, 1, 0, 0, 1, 8, 1, 1, 1, 1, 8, 1, 0, 1, 2, 5, 8, 0, 11, 0, 1, 8, 4, 11, 9, 3, 8, 0, 9, 0})
+	f.Fuzz(func(t *testing.T, raw []byte) {
+		build := func() []car.Event {
+			var events []car.Event
+			for row := raw; len(row) >= 5 && len(events) < 64; row = row[5:] {
+				plugin, pid, ppid, address, second := plugins[int(row[0])%len(plugins)], int(row[1]), int(row[2]), int(row[3]), row[4]
+				rec := car.Record{
+					"PID": pid, "PPID": ppid, "Offset": address, "Guid": fmt.Sprintf("proc-%x", address), "TID": ppid, "Base": ppid, "User": fmt.Sprint("u", ppid),
+					"LogonId": fmt.Sprint(ppid), "FileObjectOffset": ppid, "Path": fmt.Sprintf(`C:\%d.exe`, ppid), "TargetOffset": ppid, "Record Number": pid,
+					"Attribute Type": []string{"STANDARD_INFORMATION", "FILE_NAME", "DATA"}[ppid%3], "Filename": strings.Repeat("f", ppid%4),
+					"Hive": "SYSTEM", "Key": `SYSTEM\Control\ComputerName\ComputerName`, "ValueName": "ComputerName", "ValueData": fmt.Sprint("host", ppid),
+				}
+				if address != 0 {
+					rec["OwnerOffset"] = address
+				}
+				if second != 0 {
+					when := fmt.Sprintf("2020-01-01T00:00:%02dZ", second%60)
+					rec["CreateTime"], rec["ExitTime"], rec["LoadTime"], rec["Created"] = when, when, when, when
+				}
+				if plugin == "MFTScan" {
+					plugin = "windows.mftscan.MFTScan"
+				} else {
+					plugin = "windows.anamnesis." + plugin
+				}
+				events = append(events, tag(normalize.Normalize(plugin, rec)))
+			}
+			return events
+		}
+		in := build()
+		out := Enrich(in)
+		if again := Enrich(build()); !reflect.DeepEqual(out, again) {
+			t.Fatalf("once %v, then %v", out, again)
+		}
+		if len(out) > len(in) {
+			t.Errorf("%d events became %d", len(in), len(out))
+		}
+
+		rowOf := map[string]car.Event{} // the processes by guid, one row each
+		for _, ev := range out {
+			if !isProcessCreate(ev) {
+				continue
+			}
+			if _, twice := rowOf[s(ev, "guid")]; twice {
+				t.Errorf("two rows of the process %s", s(ev, "guid"))
+			}
+			rowOf[s(ev, "guid")] = ev
+		}
+		for _, ev := range out {
+			link, pid := "owning_guid", "owning_pid"
+			if isProcessCreate(ev) || s(ev, "car_action") == "terminate" {
+				link, pid = "parent_guid", "parent_pid"
+			}
+			if (ev[link] != nil) != (ev["link_confidence"] != nil) {
+				t.Errorf("a link %v of confidence %v: %v", ev[link], ev["link_confidence"], ev)
+			}
+			if ev[link] == nil {
+				continue
+			}
+			process, there := rowOf[s(ev, link)]
+			switch s(ev, "link_confidence") {
+			case "definitive":
+				there = there && value.Str(nativeOf(process)["Offset"]) == s(ev, "owning_offset")
+			case "heuristic":
+				there = there && s(process, "pid") == s(ev, pid) && (ev["timestamp"] == nil || s(process, "timestamp") <= s(ev, "timestamp"))
+			}
+			if !there {
+				t.Errorf("%v is linked to %v", ev, process)
+			}
+		}
+	})
 }

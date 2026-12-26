@@ -1,14 +1,19 @@
 package pipeline
 
 import (
+	"bytes"
+	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Get-Sybers/Anamnesis/internal/car"
 	"github.com/Get-Sybers/Anamnesis/internal/carmodel"
+	"github.com/Get-Sybers/Anamnesis/internal/collect"
 	"github.com/Get-Sybers/Anamnesis/internal/enrich"
 	"github.com/Get-Sybers/Anamnesis/internal/normalize"
 	"github.com/Get-Sybers/Anamnesis/internal/store"
@@ -192,6 +197,88 @@ func TestMalfindOverlayRetrievesStoredProcess(t *testing.T) {
 	if mf != 1 {
 		t.Errorf("timelined malfind rows = %d, want 1", mf)
 	}
+}
+
+// FuzzBuildStore: whatever the evidence calls things, the store and every output
+// are built: a line of the timeline for each event with a time, in order and with
+// every column, and a row of a CSV for each event.
+func FuzzBuildStore(f *testing.F) {
+	plugins := append(collect.Names(), "windows.sessions", "windows.netscan")
+	for i := range plugins {
+		f.Add(uint8(i), `C:\dir\x.exe`, "TCPv4", "a,\"b\"\r\nc", "2020-01-01T00:00:10Z", uint64(0xfffffa8001234560))
+	}
+	registry := uint8(slices.Index(plugins, "windows.anamnesis.registry"))
+	f.Add(registry, `SYSTEM\Control\ComputerName\ComputerName`, "ComputerName", "HOST.EXAMPLE", "2020-01-01", uint64(4))
+	f.Add(registry, `SOFTWARE\ProfileList\S-1-5-21-1-2-3-1001`, "ProfileImagePath", `C:\Users\alice`, "2020-01-01", uint64(4))
+	f.Add(uint8(slices.Index(plugins, "windows.mftscan.MFTScan")), "a.txt", "FILE_NAME", "", "1601-01-01", uint64(5))
+	dir := f.TempDir()
+	raw := filepath.Join(dir, "plugins")
+	if err := os.Mkdir(raw, 0o755); err != nil {
+		f.Fatal(err)
+	}
+	f.Fuzz(func(t *testing.T, which uint8, name, kind, data, when string, number uint64) {
+		// A record has the fields of several collectors: it is read as a process, as
+		// what the plugin gives, which belongs to that process, and as malfind's region.
+		var records []car.Record
+		for _, n := range []uint64{number, number + 1} {
+			rec := car.Record{"Guid": fmt.Sprintf("proc-%x", n), "PID": n, "PPID": number}
+			for _, part := range []struct {
+				value  any
+				fields []string
+			}{
+				{n, []string{"Offset", "OwnerOffset", "TID", "Base", "LocalPort", "ForeignPort", "Record Number", "TargetOffset", "FileObjectOffset", "Start VPN", "Order"}},
+				{name, []string{"ImageFileName", "Path", "Name", "Key", "Filename", "Binary", "ProcessName", "LogonId"}},
+				{kind, []string{"ValueName", "Proto", "State", "Attribute Type", "Sid", "Owner", "Protection"}},
+				{data, []string{"CommandLine", "ValueData", "User", "LocalAddr", "ForeignAddr", "Hive", "Hexdump", "Value"}},
+				{when, []string{"CreateTime", "ExitTime", "LoadTime", "UnloadTime", "Created", "LastWrite"}},
+			} {
+				for _, field := range part.fields {
+					rec[field] = part.value
+				}
+			}
+			records = append(records, rec)
+		}
+		plugin := plugins[int(which)%len(plugins)]
+		for _, name := range []string{"windows.anamnesis.processes", timeline.MalfindPlugins[0], plugin} {
+			path := filepath.Join(raw, name+jsonlExt)
+			writeJSONL(t, path, records)
+			defer os.Remove(path)
+		}
+		st, err := BuildStore(dir, "img.mem")
+		if err != nil {
+			t.Fatalf("%s: BuildStore: %v", plugin, err)
+		}
+		defer st.Close()
+
+		path := filepath.Join(dir, "timeline.json")
+		n, err := timeline.WriteTimelineJSON(st, path, dir)
+		if err != nil {
+			t.Fatalf("%s: WriteTimelineJSON: %v", plugin, err)
+		}
+		rows := readJSONL(t, path)
+		if len(rows) != n || !slices.IsSortedFunc(rows, func(a, b car.Event) int { return strings.Compare(s(a, "timestamp"), s(b, "timestamp")) }) {
+			t.Errorf("%s: %d lines for %d events, or not in the order of time", plugin, len(rows), n)
+		}
+		for _, row := range rows {
+			if row["timestamp"] == nil || !slices.Contains(carmodel.Objects(), s(row, "car_object")) || len(row) < len(carmodel.AllFields()) {
+				t.Errorf("%s: a line of the timeline: %v", plugin, row)
+			}
+		}
+
+		counts, err := timeline.WriteObjectCSVs(st, filepath.Join(dir, "car"))
+		if err != nil || counts["process"] < len(records) {
+			t.Fatalf("%s: WriteObjectCSVs = %v, %v", plugin, counts, err)
+		}
+		for object, count := range counts {
+			b, err := os.ReadFile(filepath.Join(dir, "car", object+".csv"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if lines, err := csv.NewReader(bytes.NewReader(b)).ReadAll(); err != nil || len(lines) != count+1 {
+				t.Errorf("%s: %d lines in %s.csv for %d events, %v", plugin, len(lines), object, count, err)
+			}
+		}
+	})
 }
 
 // ---- helpers ----

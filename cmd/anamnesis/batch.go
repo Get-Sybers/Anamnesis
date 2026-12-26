@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -14,6 +17,7 @@ import (
 	"github.com/Get-Sybers/Anamnesis/internal/collect"
 	"github.com/Get-Sybers/Anamnesis/internal/memprocfs"
 	"github.com/Get-Sybers/Anamnesis/internal/pipeline"
+	"github.com/Get-Sybers/gopinfo/toolkit"
 )
 
 // The env-driven batch orchestrator — the container ENTRYPOINT. Faithful port of
@@ -35,9 +39,10 @@ import (
 // re-execs itself — completed collectors skip, the stalled one is retried, and
 // after two stalls it is skipped as failed.
 //
-// Output per image: <out>/<clean name>/plugins/<plugin>.jsonl + car.db +
-// anamnesis.log. stdout: one JSON summary line. Exit 0 normal, 1 nothing
-// produced/nothing done, 2 config error.
+// Output per image: <out>/<name>/plugins/<plugin>.jsonl + car.db + anamnesis.log. The
+// name is the image's path with "_" for what divides it, and a hash behind it where two
+// images would have the same one. stdout: one JSON summary line. Exit 0 normal, 1
+// nothing produced/nothing done, 2 config error.
 
 const tool = "anamnesis"
 
@@ -193,6 +198,7 @@ func process(inputDir, outDir string, plugins []string, force bool) summary {
 	os.Remove(probe)
 
 	images := discover(inputDir)
+	names := toolkit.FoldNames(inputDir, images)
 	sum.Images = len(images)
 	fmt.Fprintf(os.Stderr, "[%s] input_dir=%s out_dir=%s force=%d plugins=%d images=%d\n",
 		tool, inputDir, outDir, b2i(force), len(plugins), len(images))
@@ -200,7 +206,7 @@ func process(inputDir, outDir string, plugins []string, force bool) summary {
 	var diagTails []string
 	for idx, img := range images {
 		rel, _ := filepath.Rel(inputDir, img)
-		dest := filepath.Join(outDir, cleanName(rel))
+		dest := filepath.Join(outDir, names[img])
 		_ = os.MkdirAll(dest, 0o755)
 		pi := perImage{Image: rel, Produced: []string{}, Empty: []string{}}
 
@@ -337,55 +343,21 @@ func discover(memoryDir string) []string {
 	return found
 }
 
-func cleanName(rel string) string {
-	return strings.ReplaceAll(strings.ReplaceAll(rel, string(os.PathSeparator), "_"), " ", "_")
-}
-
 func outPath(dest, plugin string) string { return filepath.Join(dest, "plugins", plugin+".jsonl") }
 
 func pluginDone(dest, plugin string) bool {
 	return validJSONL(outPath(dest, plugin)) || validJSONL(filepath.Join(dest, plugin+".jsonl"))
 }
 
-// validJSONL: non-empty and the first line parses as JSON.
+// validJSONL: non-empty and the first line parses as JSON, however long it is.
 func validJSONL(path string) bool {
-	fi, err := os.Stat(path)
-	if err != nil || fi.Size() <= 0 {
-		return false
-	}
 	f, err := os.Open(path)
 	if err != nil {
 		return false
 	}
 	defer f.Close()
-	buf := make([]byte, 0, 4096)
-	tmp := make([]byte, 4096)
-	for {
-		n, rerr := f.Read(tmp)
-		if idx := indexByte(tmp[:n], '\n'); idx >= 0 {
-			buf = append(buf, tmp[:idx]...)
-			break
-		}
-		buf = append(buf, tmp[:n]...)
-		if rerr != nil || len(buf) > 1<<20 {
-			break
-		}
-	}
-	line := strings.TrimSpace(string(buf))
-	if line == "" {
-		return false
-	}
-	var v any
-	return json.Unmarshal([]byte(line), &v) == nil
-}
-
-func indexByte(b []byte, c byte) int {
-	for i, x := range b {
-		if x == c {
-			return i
-		}
-	}
-	return -1
+	line, err := bufio.NewReader(f).ReadBytes('\n')
+	return (err == nil || errors.Is(err, io.EOF)) && json.Valid(line)
 }
 
 func tail(s string, n int) string {

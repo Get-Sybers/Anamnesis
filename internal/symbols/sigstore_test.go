@@ -1,6 +1,13 @@
 package symbols
 
-import "testing"
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"testing"
+)
 
 func TestBuildSignatureMasksDisp(t *testing.T) {
 	// movzx eax,byte [rip+0x1234] then ret: BuildSignature must pin the opcode
@@ -104,4 +111,51 @@ func TestBuildSignatureAround(t *testing.T) {
 	if _, ok := BuildSignatureAround("R", "G", window[:7], false); ok {
 		t.Fatal("a window too short to carry context + disp32 yields no signature")
 	}
+}
+
+// FuzzReadSignatures: a signature out of any file matches where its pinned bytes
+// are and names an address there, or it does nothing, and one that is written
+// takes the place of the one with its name and leaves the others.
+func FuzzReadSignatures(f *testing.F) {
+	const module = "ntoskrnl.exe"
+	image := []byte{0xCC, 0xCC, 0x48, 0x8D, 0x0D, 0x00, 0x20, 0x00, 0x00, 0x0F, 0xB6, 0x05, 0x34, 0x12, 0x00, 0x00, 0xC3}
+	cookie, ok := BuildSignature("R", "G", image[9:], true)
+	table, ok2 := BuildSignature("R2", "G", image[2:], false)
+	raw, err := json.Marshal([]Signature{cookie, table})
+	if !ok || !ok2 || err != nil {
+		f.Fatal(err)
+	}
+	f.Add(raw, image)
+	f.Add([]byte(`[{"name":"R","global":"G","pattern":"SI0N","mask":"/w=="},{"name":"R","global":"G"}]`), image) // a mask that is too short
+	dir := f.TempDir()
+	path := filepath.Join(dir, sigFileName(module))
+	f.Fuzz(func(t *testing.T, raw, image []byte) {
+		if err := os.WriteFile(path, raw, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		sigs, err := ReadSignatures(dir, module)
+		if err != nil || len(sigs) == 0 {
+			return
+		}
+		const va = 0x140001000
+		for _, sig := range sigs[:min(len(sigs), 8)] {
+			at, off, found := MatchSignature(image, va, sig)
+			if found && (at != va+uint64(off) || len(sig.Mask) != len(sig.Pattern) || !matchAt(image[off:], sig.Pattern, sig.Mask)) {
+				t.Errorf("%+v matches at %d", sig, off)
+			}
+			global, ok := RecoverGlobalByFingerprint(image, va, sig)
+			if ok && (!found || !slices.ContainsFunc(RIPTargetAll(image[off:], at), func(h RIPHit) bool { return h.Target == global })) {
+				t.Errorf("%+v names %#x, no code behind the match does", sig, global)
+			}
+		}
+		last := sigs[len(sigs)-1]
+		last.ByteOperand = !last.ByteOperand
+		if err := WriteSignature(dir, module, last); err != nil {
+			t.Fatal(err)
+		}
+		got, err := ReadSignatures(dir, module)
+		if err != nil || len(got) != len(sigs) || !slices.ContainsFunc(got, func(s Signature) bool { return reflect.DeepEqual(s, last) }) {
+			t.Errorf("%+v written over %+v: %+v, %v", last, sigs, got, err)
+		}
+	})
 }

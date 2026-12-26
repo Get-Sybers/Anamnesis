@@ -7,7 +7,9 @@ package value
 
 import (
 	"encoding/json"
+	"math"
 	"strconv"
+	"strings"
 )
 
 // IsBlank reports whether v is one of the pipeline's "empty" sentinels: nil, "" or
@@ -51,8 +53,18 @@ func Str(v any) string {
 	}
 }
 
+// digits splits the text of a number into its digits and their base: 16 behind
+// 0x, else 10. ParseInt's own base 0 takes a leading zero for octal.
+func digits(s string) (string, int) {
+	if hex, ok := strings.CutPrefix(strings.ToLower(s), "0x"); ok {
+		return hex, 16
+	}
+	return s, 10
+}
+
 // Int coerces v to an int64 (pids, tids — small identity ints). ok is false when
-// v is nil or not an integer-ish value.
+// v is nil, not an integer-ish value or out of range: converted all the same, it
+// would be another number.
 func Int(v any) (int64, bool) {
 	switch t := v.(type) {
 	case int:
@@ -60,21 +72,28 @@ func Int(v any) (int64, bool) {
 	case int64:
 		return t, true
 	case uint64:
+		if t > math.MaxInt64 {
+			return 0, false
+		}
 		return int64(t), true
 	case float64:
-		return int64(t), true
+		if t >= math.MinInt64 && t < -math.MinInt64 {
+			return int64(t), true
+		}
+		return 0, false
 	case json.Number:
 		n, err := t.Int64()
 		if err != nil {
 			// a float-formatted number (e.g. "10.0") still yields an int
 			if f, ferr := t.Float64(); ferr == nil {
-				return int64(f), true
+				return Int(f)
 			}
 			return 0, false
 		}
 		return n, true
 	case string:
-		n, err := strconv.ParseInt(t, 0, 64)
+		text, base := digits(t)
+		n, err := strconv.ParseInt(text, base, 64)
 		if err != nil {
 			return 0, false
 		}
@@ -86,7 +105,8 @@ func Int(v any) (int64, bool) {
 
 // Uint coerces v to a uint64 — for kernel object addresses / offsets, which on
 // x64 exceed int64 (canonical higher-half VAs). Exact for native uint64 and for
-// json.Number; a decimal or 0x-prefixed hex string is parsed.
+// json.Number; a decimal or 0x-prefixed hex string is parsed. A number out of
+// range is none, as for Int.
 func Uint(v any) (uint64, bool) {
 	switch t := v.(type) {
 	case uint64:
@@ -96,17 +116,21 @@ func Uint(v any) (uint64, bool) {
 	case int:
 		return uint64(t), true
 	case float64:
-		return uint64(t), true
+		if t >= 0 && t < -2*math.MinInt64 {
+			return uint64(t), true
+		}
+		return 0, false
 	case json.Number:
 		if n, err := strconv.ParseUint(t.String(), 10, 64); err == nil {
 			return n, true
 		}
 		if f, err := t.Float64(); err == nil {
-			return uint64(f), true
+			return Uint(f)
 		}
 		return 0, false
 	case string:
-		if n, err := strconv.ParseUint(t, 0, 64); err == nil {
+		text, base := digits(t)
+		if n, err := strconv.ParseUint(text, base, 64); err == nil {
 			return n, true
 		}
 		return 0, false

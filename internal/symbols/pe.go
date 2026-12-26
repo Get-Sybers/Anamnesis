@@ -4,6 +4,7 @@ import (
 	"debug/pe"
 	"encoding/binary"
 	"fmt"
+	"os"
 	"sort"
 )
 
@@ -32,10 +33,15 @@ func OpenPE(path string) (*PEImage, error) {
 		return nil, err
 	}
 	defer f.Close()
-	return newPEImage(f)
+	fi, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	return newPEImage(f, fi.Size())
 }
 
-func newPEImage(f *pe.File) (*PEImage, error) {
+// newPEImage reads the image out of a file of fileSize bytes.
+func newPEImage(f *pe.File, fileSize int64) (*PEImage, error) {
 	img := &PEImage{exports: map[string]uint32{}}
 
 	var exportRVA, exportSize uint32
@@ -58,7 +64,13 @@ func newPEImage(f *pe.File) (*PEImage, error) {
 		return nil, fmt.Errorf("unsupported PE optional header %T", f.OptionalHeader)
 	}
 
+	unread := fileSize
 	for _, s := range f.Sections {
+		// Sections share no bytes of the file. Headers that say they do would
+		// have the same bytes held once for each of up to 65535 sections.
+		if unread -= int64(s.Size); unread < 0 {
+			return nil, fmt.Errorf("the sections hold more than the file's %d bytes", fileSize)
+		}
 		data, err := s.Data()
 		if err != nil {
 			return nil, fmt.Errorf("read section %s: %w", s.Name, err)
@@ -151,7 +163,7 @@ func (p *PEImage) parseExports(dirRVA, dirSize uint32) error {
 		if int(ord)*4+4 > len(funcs) {
 			continue
 		}
-		funcRVA := binary.LittleEndian.Uint32(funcs[ord*4:])
+		funcRVA := binary.LittleEndian.Uint32(funcs[int(ord)*4:]) // ord*4 is more than ord's two bytes hold
 		if funcRVA == 0 {
 			continue
 		}

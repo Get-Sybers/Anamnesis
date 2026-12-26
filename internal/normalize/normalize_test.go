@@ -1,10 +1,16 @@
 package normalize
 
 import (
+	"bytes"
+	"encoding/json"
+	"maps"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Get-Sybers/Anamnesis/internal/car"
+	"github.com/Get-Sybers/Anamnesis/internal/carmodel"
 	"github.com/Get-Sybers/Anamnesis/internal/value"
 )
 
@@ -223,4 +229,103 @@ func TestAMapNamesOnlyWhatTheModelHas(t *testing.T) {
 			t.Errorf("check() = %v, want an error that says %s", err, c.want)
 		}
 	}
+}
+
+// everyField has a value for each field that a map reads, so that one record
+// goes through every map. Names and command lines are the evidence's own.
+const everyField = `{"Guid":"proc-a","Offset":10,"OwnerOffset":18446738026414687584,"PID":10,"PPID":4,"TID":7,
+"ImageFileName":"x.exe","Path":"C:\\dir\\x.exe","CommandLine":"x.exe -k","ParentPath":"C:\\y.exe",
+"CreateTime":"2020-01-01T00:00:10Z","ExitTime":"2020-01-01T00:00:20Z","LoadTime":"2020-01-01T00:00:11Z","UnloadTime":null,"UnloadRaw":0,
+"Base":2147352576,"Win32StartAddress":320,"Win32StartPath":"\\Windows\\System32\\ntdll.dll","Name":"svc",
+"Proto":"TCPv4","LocalAddr":"10.0.0.2","LocalPort":5000,"ForeignAddr":"1.2.3.4","ForeignPort":443,"State":"ESTABLISHED","Created":"2020-01-01T00:01:00Z",
+"Binary":null,"Binary (Registry)":"\"C:\\Program Files\\S\u00fcd\\Svc.EXE\" -k netsvcs","FileObjectOffset":61726,"TargetOffset":11,
+"Hive":"\\??\\C:\\Users\\alice\\NTUSER.DAT","Key":"Software\\Run","ValueName":"","ValueData":"y","LastWrite":"1601-01-01T00:00:00Z",
+"Record Number":5,"Attribute Type":"FILE_NAME","Filename":"a.tar.GZ","LogonId":"0x338f0","Session ID":1,"User Name":"HOST\\alice","Create Time":"2020-01-01"}`
+
+// FuzzNormalize: every record of every mapped plugin becomes one event of the
+// model, the same each time. Its time is one the record has, or none, and what
+// has no home in the model is kept as it was.
+func FuzzNormalize(f *testing.F) {
+	plugins := slices.Sorted(maps.Keys(mappings))
+	for i := range plugins {
+		f.Add(uint8(i), []byte(everyField))
+	}
+	f.Add(uint8(slices.Index(plugins, "windows.netstat")), []byte(`{"Proto":"UDPv6","LocalAddr":"::","LocalPort":53,"State":"LISTENING","PID":10}`))
+	f.Add(uint8(slices.Index(plugins, "windows.anamnesis.threads")), []byte(`{"Offset":[1],"CreateTime":{},"Win32StartPath":true}`)) // no collector writes that
+	f.Fuzz(func(t *testing.T, which uint8, raw []byte) {
+		var rec car.Record
+		dec := json.NewDecoder(bytes.NewReader(raw)) // as the pipeline reads a collector's output
+		dec.UseNumber()
+		if dec.Decode(&rec) != nil {
+			return
+		}
+		plugin := plugins[int(which)%len(plugins)]
+		ev := Normalize(plugin, rec)
+		if again := Normalize(plugin, rec); !reflect.DeepEqual(ev, again) {
+			t.Fatalf("%s: once %v, then %v", plugin, ev, again)
+		}
+		object := str(ev, "car_object")
+		if action, ok := ev["car_action"].(string); !slices.Contains(carmodel.Objects(), object) || ok && !slices.Contains(carmodel.Actions(object), action) {
+			t.Errorf("%s: the model has no %s/%v", plugin, object, ev["car_action"])
+		}
+		if ts := ev["timestamp"]; ts != nil && (value.IsBlank(ts) || reEpochZero.MatchString(str(ev, "timestamp")) ||
+			!slices.ContainsFunc(slices.Collect(maps.Values(rec)), func(v any) bool { return value.Str(v) == ts })) {
+			t.Errorf("%s: the time %q", plugin, ts)
+		}
+		for name, v := range ev["_native"].(map[string]any) {
+			if !reflect.DeepEqual(v, rec[name]) {
+				t.Errorf("%s: %s is %v in the record, %v is kept", plugin, name, rec[name], v)
+			}
+		}
+	})
+}
+
+// FuzzTextSources: what a resolver takes out of a path, a command line or a
+// protocol is a part of that text, cut where it says.
+func FuzzTextSources(f *testing.F) {
+	for _, s := range []string{
+		`"C:\Program Files\Svc\svc.exe" -k netsvcs`, `C:\Windows\System32\svchost.EXE -k netsvcs`, `\SystemRoot\drivers\a.sys`,
+		`\??\C:\Users\İstanbul\NTUSER.DAT`, `C:\Süd\x.exe /a`, `C:\İstanbul\ȺȺ.exe`, `TCPv4`, `udpV6`, "\u212Av4", `-`, `"`,
+	} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, text string) {
+		take := func(marker func(src) src) string {
+			got, _ := marker(field("text")).resolve(car.Record{"text": text}).(string)
+			return got
+		}
+		if got := take(basename); !strings.HasSuffix(text, got) || strings.ContainsAny(got, `\/`) {
+			t.Errorf("basename of %q = %q", text, got)
+		}
+		if got := take(ext); got != "" && !strings.HasSuffix(strings.ToLower(text), "."+got) || strings.ContainsAny(got, `.\/`) {
+			t.Errorf("extension of %q = %q", text, got)
+		}
+		if got := take(userFromHive); got != "" && !strings.Contains(text, `\`+got+`\`) {
+			t.Errorf("user of %q = %q", text, got)
+		}
+		if got := take(transport); !strings.HasPrefix(strings.ToUpper(text), got) {
+			t.Errorf("protocol of %q = %q", text, got)
+		}
+		if got := take(family); got != "" && (got != "ipv4" && got != "ipv6" || text[len(text)-1] != got[3]) {
+			t.Errorf("address family of %q = %q", text, got)
+		}
+
+		got, command := take(exePath), strings.TrimSpace(text)
+		if quoted, ok := strings.CutPrefix(command, `"`); ok {
+			if !strings.HasPrefix(quoted, got) || strings.Contains(got, `"`) {
+				t.Errorf("executable of %q = %q", text, got)
+			}
+			return
+		}
+		want, _, _ := strings.Cut(command, " ")
+		for i := range len(command) - 3 {
+			if strings.EqualFold(command[i:i+4], ".exe") {
+				want = command[:i+4]
+				break
+			}
+		}
+		if got != want && !value.IsBlank(text) {
+			t.Errorf("executable of %q = %q, want %q", text, got, want)
+		}
+	})
 }
