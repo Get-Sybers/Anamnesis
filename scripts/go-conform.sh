@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # go-conform.sh — the Go conformance gate (go-standards.md §12, §14;
-# build-and-test.md §3.2). One command, exit non-zero on any failure, run by
-# CI and locally as `make conform`.
+# build-and-test.md §3.2). One command, exit non-zero on any failure, run
+# locally as `make conform`. CI runs the same checks through BalrogsGate's Go
+# gate, which this repository's .github/workflows/ci.yml calls.
 #
 # For every module (the go.work modules, or the module at the repository
 # root), in order:
@@ -18,7 +19,7 @@
 # must-have files.
 #
 # golangci-lint (.golangci.yml) and govulncheck are the `lint` and `vuln`
-# targets; CI runs them beside this gate through the official actions.
+# targets; in CI the Go gate runs both.
 #
 # Usage: scripts/go-conform.sh [module-dir ...]   (default: every module)
 # The knobs come from the Makefile, exported: VET_FLAGS TEST_FLAGS BUILD_TAGS
@@ -117,8 +118,11 @@ for m in "${MODS[@]}"; do
   done
 
   # go:generate drift, when the module declares a directive: a generated
-  # artefact that differs from its data file fails (go-standards §5)
-  if (cd "$d" && git ls-files -z -- '*.go' | xargs -0 -r grep -l '^//go:generate' | grep -q .); then
+  # artefact that differs from its data file fails (go-standards §5). The
+  # files are listed first and the list tested: a grep -q closing the pipe
+  # could end it early, and pipefail would then report no directive.
+  directives=$(cd "$d" && git ls-files -z -- '*.go' | xargs -0 -r grep -l '^//go:generate')
+  if [[ -n "$directives" ]]; then
     before=$(cd "$d" && git status --porcelain -- . | sort)
     if gen_out=$(cd "$d" && go generate ./... 2>&1); then
       after=$(cd "$d" && git status --porcelain -- . | sort)

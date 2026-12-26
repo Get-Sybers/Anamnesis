@@ -89,7 +89,7 @@ Each is an invariant that holds regardless of build, so a structure announces
 itself out of raw bytes with no type database.
 
 | Technique | What it recovers |
-|---|---|
+| --- | --- |
 | **Self-referential pointer** — `mem[p] == p` at a fixed sub-offset | KPCR (`_KPCR.Self`); the page-table base (PML4 self-map, §4) |
 | **Doubly-linked-list closure** — `x->Flink->Blink == x` | every kernel ring (process, module, handle) even when the head symbol is unknown |
 | **Fixed-stride periodicity** — a field pattern repeating every N bytes | `sizeof(struct)` for arrays (handle tables, PFN db, object dirs) |
@@ -133,7 +133,7 @@ the prologue, read the displacement — deterministic, build-exact, no PDB, no
 value guessing. The battery:
 
 | Exported accessor | Field |
-|---|---|
+| --- | --- |
 | `PsGetProcessId` | `UniqueProcessId` |
 | `PsGetProcessInheritedFromUniqueProcessId` | PPID |
 | `PsGetProcessImageFileName` | `ImageFileName` (lea) |

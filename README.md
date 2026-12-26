@@ -12,7 +12,7 @@ anamnesis keeps the same CAR output contract (`car.db`, `timeline.json`,
 per-object CSVs) but replaces the Volatility 3 Python engine with a native one.
 See [docs/design/native-engine.md](docs/design/native-engine.md).
 
-```
+```text
 anamnesis -f memory.raw -o out/                 # CAR store + wide JSONL timeline
 anamnesis -f memory.raw -o out/ --format csv    # CAR store + one CSV per CAR object
 anamnesis -f memory.raw -o out/ --no-timeline   # raw per-plugin JSONL + car.db only
@@ -21,7 +21,7 @@ anamnesis --list-plugins                        # the default collector set, as 
 
 Output:
 
-```
+```text
 out/plugins/<plugin>.jsonl   raw per-collector output (traceability)
 out/car.db                   the CAR-event store (SQLite) — the primary artifact
 out/timeline.json            wide CAR timeline: timestamp, car_object, car_action,
@@ -44,7 +44,7 @@ Each collector maps to one CAR object, keeping its plugin name (the output and
 idempotency contract). The native source is MemProcFS; the record shape is unchanged.
 
 | collector | CAR object / action | source (MemProcFS) |
-|---|---|---|
+| --- | --- | --- |
 | `windows.anamnesis.processes` | process / create | process list + PEB/token (EPROCESS VA = guid) |
 | `windows.anamnesis.threads` | thread / create | per-process thread list (+ OwnerOffset) |
 | `windows.anamnesis.modules` | module / load | per-process module list (+ OwnerOffset) |
@@ -66,10 +66,16 @@ anamnesis is a single static binary (`CGO_ENABLED=0`). The native memory engine 
 compiled in with the `memprocfs` build tag and calls the MemProcFS `vmm` shared
 library at runtime (via purego — no cgo):
 
-```
+```text
 make build            # default build (the CAR pipeline + CLI; engine backend stubbed)
 make build-memprocfs  # the real build: -tags memprocfs, links the MemProcFS engine
 make test             # unit tests (the full CAR pipeline, no memory image needed)
+```
+
+Or install a release, with the engine:
+
+```text
+go install -tags memprocfs github.com/Get-Sybers/Anamnesis/cmd/anamnesis@latest
 ```
 
 The `memprocfs` build needs the MemProcFS `vmm.so` (+ `leechcore.so`) at runtime;
@@ -86,7 +92,7 @@ discovers every image under `ANAMNESIS_INPUT_DIR` and writes
 `<out>/<image>/plugins/<plugin>.jsonl` + `car.db`, printing one JSON summary line —
 a drop-in for the previous memory-lane container invocation.
 
-```
+```text
 docker run --rm --network none --read-only --tmpfs /tmp \
   -e ANAMNESIS_PLUGINS= -e ANAMNESIS_FORCE=0 \
   -v "$input_dir:/input:ro" -v "$out:/out" \

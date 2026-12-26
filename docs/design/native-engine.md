@@ -67,7 +67,7 @@ read-only. Two MemProcFS behaviors shape the engine side:
 
 ## 2. Architecture
 
-```
+```text
 cmd/anamnesis            CLI (single-image) + env-driven batch orchestrator
 internal/
   memprocfs/             Engine interface + purego/vmmdll implementation (the ONLY native seam)
@@ -108,7 +108,7 @@ idempotency key on) and emits the columns `normalize` already expects. The nativ
 source changes; the record shape does not.
 
 | collector | CAR object / action | MemProcFS source | fidelity note |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `windows.anamnesis.processes` | process / create | `GetProcessInfoAll` (PID, PPID, `EPROCESS` VA, name, full path, cmdline, create time), PEB read, token via `/sys` | **`guid = proc-<hex EPROCESS VA>`**, `Offset = EPROCESS VA` — the definitive identity byakugan joins on (`memory_proc_offset`). `Hidden` = process seen by pool/scan but not the active list. |
 | `windows.anamnesis.threads` | thread / create | `GetThreadList(pid)` (TID, create time, stack base/limit, start addr) + owning `EPROCESS` VA | emits `OwnerOffset` → **definitive** owner link |
 | `windows.anamnesis.modules` | module / load | `GetModuleList(pid)` (base, full path, name, load time) + owning `EPROCESS` VA | emits `OwnerOffset` → **definitive** |
