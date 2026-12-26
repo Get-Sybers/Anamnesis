@@ -85,8 +85,8 @@ predicates, collector functions), never the tables:
 
 - `internal/normalize/mappings.yaml` — the per-plugin → CAR delegation table
   (object/action/timestamp/guid/props/keep, variant predicates) + `supersedes`.
-- `internal/enrich/data.yaml` — the well-known-SID names. What a spoke inherits
-  from its owning process comes with the CAR model (`internal/carmodel`).
+- What a spoke inherits from its owning process, and the names of the service
+  accounts, come with the CAR model (`internal/carmodel`).
 - `internal/collect/collectors.yaml` — the default collector set (run order) + the
   curated registry targets.
 
