@@ -2,9 +2,12 @@ module github.com/Get-Sybers/Anamnesis
 
 go 1.27.5
 
+// Given too early: Anamnesis is still at 0.x. v1.1.3 exists only to say so.
+retract [v1.0.0, v1.1.3]
+
 require (
-	github.com/Get-Sybers/Byakugan/go/carmodel v0.0.0-20261225235605-960cb2c74773
-	github.com/Get-Sybers/gomemprocfs v0.2.0
+	github.com/Get-Sybers/Byakugan/go v0.3.0
+	github.com/Get-Sybers/gomemprocfs v0.2.1
 	gopkg.in/yaml.v3 v3.0.1
 	modernc.org/sqlite v1.61.0
 )

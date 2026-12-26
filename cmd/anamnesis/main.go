@@ -25,9 +25,9 @@ import (
 	"github.com/Get-Sybers/Anamnesis/internal/timeline"
 )
 
-// version is anamnesis's own line (a major bump from the 1.0.0 Python release: the
-// engine is now native Go/MemProcFS rather than Volatility 3).
-const version = "2.0.0"
+// version is the release CHANGELOG.md names: CI holds the two together and gives the
+// module its tag.
+const version = "0.5.0"
 
 func main() { os.Exit(run(os.Args[1:])) }
 

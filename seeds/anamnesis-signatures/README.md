@@ -9,7 +9,9 @@ Unlike the offset store, a signature is **not** keyed by `(GUID, age)`: the
 disp32 is wildcarded so one pattern generalizes across builds. One
 `<module>.json` holds a module's signatures. Author one with:
 
-    symrec -fingerprint seeds/anamnesis-signatures <ntoskrnl.exe> <routine> <global> [byte]
+```text
+symrec -fingerprint seeds/anamnesis-signatures <ntoskrnl.exe> <routine> <global> [byte]
+```
 
 `routine` is resolved by export name. Non-exported globals need no build-time
 harvest: the engine recovers them in-image from structural anchors and authors

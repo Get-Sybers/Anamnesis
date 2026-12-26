@@ -6,11 +6,42 @@ All notable changes are documented here, following
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-26
+
+**The version goes back to 0.x, because Anamnesis is not at 1.0 yet.** 1.0.0 and 2.0.0
+below, and the module's tags v1.0.0 to v1.1.2, were given too early. `go.mod` retracts
+those tags, so `go install …@latest` gives the newest 0.x. The tag, this file and
+`anamnesis --version` name one version from now on.
+
 ### Changed
+
+- **Breaking: the engine is always offline — the runtime symbol options are
+  gone.** The `--symbols` / `--symbols-online` flags, the
+  `ANAMNESIS_SYMBOLS_DIR` / `ANAMNESIS_SYMBOLS_ONLINE` env variables and the
+  `symbols_dir` / `symbols_online` batch-summary keys are removed;
+  `OpenOptions` loses `SymbolsDir` / `SymbolsOnline` (the former was read
+  nowhere). PDB symbols are a baked dependency of the container image now: the
+  GoDFIR-toolz build seeds a `Symbols/` cache beside `vmm.so` at build time,
+  and at open the engine stages that cache into `/tmp` when it is read-only —
+  mirroring MemProcFS's own Linux fallback (an unwritable `<lib>/Symbols` is
+  silently swapped for `/tmp`, so a read-only baked cache would otherwise
+  never be read). `-disable-symbolserver` is now passed unconditionally.
+- Batch input contract normalized to the family standard: the batch orchestrator
+  now reads `ANAMNESIS_INPUT_DIR` (default `/input`) for image discovery. During
+  transition, `ANAMNESIS_MEMORY_DIR` is still accepted as a fallback (with a
+  deprecation notice on stderr when used).
+- Batch JSON summary key renamed from `memory_dir` to `input_dir`.
+- **Breaking: the collector/plugin-id family `windows.piiat.*` is renamed
+  `windows.anamnesis.*`** (processes, threads, modules, network, files, access,
+  sessions, registry) — the last of the pre-rename naming. The ids flow through
+  `--plugins` / `ANAMNESIS_PLUGINS` selection, the `plugins/<plugin>.jsonl`
+  filenames, the `supersedes` table and `car.db` provenance. Output trees written
+  by earlier releases keep the old names; rerun the tool (or `ANAMNESIS_FORCE=1`)
+  to re-key them.
 - **The CAR model is imported, not copied.** It is Byakugan's: written once in
-  the schema there and generated into the Go module
+  the schema there and generated into the Go package
   `github.com/Get-Sybers/Byakugan/go/carmodel`, which `internal/carmodel` now
-  imports at the version `go.mod` pins. The vendored
+  imports at the release `go.mod` pins (Byakugan 0.3.0). The vendored
   `internal/carmodel/car_data_model.json` is deleted. A model refresh is a
   raise of the pin, and this producer cannot drift from the model. Nothing it
   writes changes: the objects, each object's properties (still in
@@ -39,52 +70,34 @@ All notable changes are documented here, following
   misspelt property was dropped without a word when the row was stored.
 
 ### Added
+
 - The conformance gate of the get-sybers standard (DX_DFIR
   `docs/reference/build-and-test.md`): `make conform` (gofmt, vet, build,
   shuffled tests with coverage, `go mod tidy -diff`, the `memprocfs` build
   tag, Windows and macOS cross-compiles, a `go:generate` drift check and
   `scripts/structlint.sh`), `make lint` (golangci-lint v2, `.golangci.yml`)
-  and `make vuln` (govulncheck), run by the new `CI` workflow on pull requests
-  and `main` — on amd64 and arm64 — with `all_green` as the one
-  required status check. `scripts/go-conform.sh` now gates a single-module
-  repository too: without a `go.work` it used to find no modules and pass
-  with zero checks.
+  and `make vuln` (govulncheck), for a developer's machine.
+  `scripts/go-conform.sh` now gates a single-module repository too: without a
+  `go.work` it used to find no modules and pass with zero checks.
+- **CI runs through [BalrogsGate](https://github.com/Get-Sybers/BalrogsGate)**, pinned to
+  a release: the lint and documentation checks, and the Go gate on amd64 and arm64, with
+  the `memprocfs` build tag too. `all_green` is the one required status check. Once `main`
+  has passed, CI tags and releases the version this file names. A weekly workflow raises
+  the linters and Go.
+- Dependabot takes the releases of Get-Sybers' own modules without the seven days
+  of waiting, so that this engine does not fall behind them.
 - Repository hygiene: `.editorconfig`, `.gitattributes`, `.shellcheckrc`,
   Dependabot (actions and Go modules, weekly, grouped), `CODEOWNERS`, a
   security policy and a pull-request template.
 
 ### Fixed
+
 - The findings the new lint gate surfaced, none of which changes behaviour:
   best-effort writes (the summary and plugin-list lines, output directories,
   the engine log, the memory-image walk) explicitly discarded; the sqlite
   driver import carries its justification; the two table-name SQL
   concatenations carry a reasoned `nolint`; a test constant that shadowed the
   `real` builtin renamed; comment spellings.
-
-### Changed
-- **Breaking: the engine is always offline — the runtime symbol options are
-  gone.** The `--symbols` / `--symbols-online` flags, the
-  `ANAMNESIS_SYMBOLS_DIR` / `ANAMNESIS_SYMBOLS_ONLINE` env variables and the
-  `symbols_dir` / `symbols_online` batch-summary keys are removed;
-  `OpenOptions` loses `SymbolsDir` / `SymbolsOnline` (the former was read
-  nowhere). PDB symbols are a baked dependency of the container image now: the
-  GoDFIR-toolz build seeds a `Symbols/` cache beside `vmm.so` at build time,
-  and at open the engine stages that cache into `/tmp` when it is read-only —
-  mirroring MemProcFS's own Linux fallback (an unwritable `<lib>/Symbols` is
-  silently swapped for `/tmp`, so a read-only baked cache would otherwise
-  never be read). `-disable-symbolserver` is now passed unconditionally.
-- Batch input contract normalized to the family standard: the batch orchestrator
-  now reads `ANAMNESIS_INPUT_DIR` (default `/input`) for image discovery. During
-  transition, `ANAMNESIS_MEMORY_DIR` is still accepted as a fallback (with a
-  deprecation notice on stderr when used).
-- Batch JSON summary key renamed from `memory_dir` to `input_dir`.
-- **Breaking: the collector/plugin-id family `windows.piiat.*` is renamed
-  `windows.anamnesis.*`** (processes, threads, modules, network, files, access,
-  sessions, registry) — the last of the pre-rename naming. The ids flow through
-  `--plugins` / `ANAMNESIS_PLUGINS` selection, the `plugins/<plugin>.jsonl`
-  filenames, the `supersedes` table and `car.db` provenance. Output trees written
-  by earlier releases keep the old names; rerun the tool (or `ANAMNESIS_FORCE=1`)
-  to re-key them.
 
 ## [2.0.0] - 2026-09-19
 
@@ -149,6 +162,7 @@ Detailed change history for the pre-1.0 milestones is retained below.
 ## [0.4.0] - 2026-08-29
 
 ### Added
+
 - **The windows.piiat.\* plugin family** (epic #1 follow-on): a custom plugin per
   CAR object, each spoke emitting **`OwnerOffset`** — the owning `_EPROCESS`
   address — so enrichment links process context **definitively** (the kernel's
@@ -177,6 +191,7 @@ Detailed change history for the pre-1.0 milestones is retained below.
   `ServiceProfiles\<name>\` (service-account NTUSER.DAT).
 
 ### Added (completeness pass — epic #1 capstone)
+
 - A 10-agent per-object **field-coverage audit** (every canonical CAR property
   classified filled / fillable-but-missed / honestly-unfillable against a real
   store) drove the final fills:
@@ -229,6 +244,7 @@ Detailed change history for the pre-1.0 milestones is retained below.
   — the last provably-fillable audit items.
 
 ### Changed
+
 - Default plugin set: the piiat.* family supersedes windows.thrdscan /
   dlllist / netscan / sessions. A superseded built-in's JSONL is now SKIPPED at
   store-build when its successor's output is present (`mappings.SUPERSEDES`) —
@@ -251,6 +267,7 @@ Detailed change history for the pre-1.0 milestones is retained below.
 ## [0.3.0] - 2026-08-29
 
 ### Added
+
 - **The CAR-event store** (epic #1): the pipeline is now Plaso-shaped —
   extract → normalize → store → output — and the deliverable is finished
   **MITRE CAR**, not raw plugin output:
@@ -280,6 +297,7 @@ Detailed change history for the pre-1.0 milestones is retained below.
   - a unit-test suite (`tests/`) over normalize/enrich/store/output.
 
 ### Changed
+
 - **Breaking:** `timeline.json` schema replaced (was
   `{timestamp, plugin, artifact, description, …}`; now the wide CAR event form),
   and `--format csv` writes per-object CSVs instead of a single `timeline.csv`.
@@ -289,6 +307,7 @@ Detailed change history for the pre-1.0 milestones is retained below.
 ## [0.2.0] - 2026-08-29
 
 ### Changed
+
 - **Breaking:** the two custom plugins now live in a `windows.piiat` subpackage,
   following the built-in Volatility naming (lowercase modules; registry-style
   grouping like `windows.registry.*`), and are referenced by the shorthand the
@@ -301,6 +320,7 @@ Detailed change history for the pre-1.0 milestones is retained below.
   `dfir_registry.DfirRegistry` identifiers must switch to the new names.
 
 ### Added
+
 - `--no-timeline` — write only the raw per-plugin JSONL under `<out>/plugins/`,
   skipping the merged timeline. For automated consumers (e.g. the DX_DFIR CAR
   lane) that ingest the raw output and build their own timeline downstream.
@@ -315,6 +335,7 @@ Detailed change history for the pre-1.0 milestones is retained below.
 ## [0.1.0] - 2026-08-28
 
 ### Added
+
 - Initial release. `piiat-mem -f <image> -o <out>` runs Volatility 3 over a
   memory image and writes a time-ordered timeline (`timeline.json` JSONL or
   `--format csv`) alongside the raw per-plugin JSONL.

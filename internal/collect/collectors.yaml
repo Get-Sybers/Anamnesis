@@ -1,3 +1,4 @@
+---
 # The default CAR collector set, in run order (banners first — it validates the
 # image without symbols). Each name binds to a Go collector function
 # (collectorFuncs in collect.go): the ORDER and SET are data and live here; the

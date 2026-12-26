@@ -1,7 +1,7 @@
-github.com/Get-Sybers/Byakugan/go/carmodel v0.0.0-20261225235605-960cb2c74773 h1:FcuEnDzBppr7JFrdb2HgSfJLzXpRDbTSr2oQDehssKM=
-github.com/Get-Sybers/Byakugan/go/carmodel v0.0.0-20261225235605-960cb2c74773/go.mod h1:XE8gxCWtrmz1VAYqsLSgCrOl5KdcoQ8nc+12lT/ecws=
-github.com/Get-Sybers/gomemprocfs v0.2.0 h1:xk9bP8rSDxC2im1Aok3nfUEBfiOGTzRGIyZ9XO1K7bg=
-github.com/Get-Sybers/gomemprocfs v0.2.0/go.mod h1:Q9FuuYF0BfUqI9VU7a5g0xIKtiWxrf/tNCemVEegoFs=
+github.com/Get-Sybers/Byakugan/go v0.3.0 h1:awerH7ZxJYrkaimNltJXoW4K0MrPucQIO2+RvP89rDE=
+github.com/Get-Sybers/Byakugan/go v0.3.0/go.mod h1:YL+AoB0729Yqtmj6EcvA8seJ9qaNdvFvalfaxA9gVLM=
+github.com/Get-Sybers/gomemprocfs v0.2.1 h1:7VG1VYuiZUA/Gck8hM0aV7xdqqmht/PkpRaHVtVJ3Ko=
+github.com/Get-Sybers/gomemprocfs v0.2.1/go.mod h1:zfr92WEHEpQ8lCLlPLNNc5r+QWU7fQJo4qjbpzj1/ig=
 github.com/dustin/go-humanize v1.1.0 h1:dbKTrvD0klcbBV/h4AWJdMuZogJACoMlvWIWZ5b2xWg=
 github.com/dustin/go-humanize v1.1.0/go.mod h1:hc1CvRkJMsgxqjmjMQF3QNRAZBwY8AXBAzKYoSX9sFI=
 github.com/ebitengine/purego v0.9.0 h1:mh0zpKBIXDceC63hpvPuGLiJ8ZAa3DfrFTudmfi8A4k=

@@ -19,6 +19,8 @@ anamnesis-symbols-*/
 *.prof
 coverage.out
 *.cover
+# lychee, the link checker of the docs tier, keeps its cache beside what it checks
+.lycheecache
 # Go build/test cache when localized into the tree (the default GOCACHE lives
 # under ~/.cache/go-build, outside the repo). Matches only directories named
 # ".cache".

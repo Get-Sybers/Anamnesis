@@ -1,0 +1,7 @@
+# typos — https://github.com/crate-ci/typos (BalrogsGate's docs tier spell-checks
+# the documentation with it). Domain vocabulary only: fix a real misspelling
+# in the text instead of allowing it here.
+
+[default.extend-words]
+thre = "thre" # `Thre`, the pool tag of a thread object
+objec = "objec" # `FILE_OBJECTs`: the checker takes the T for the start of a word

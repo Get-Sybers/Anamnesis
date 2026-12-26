@@ -1,6 +1,7 @@
+---
 # golangci-lint v2 — the lint half of the Go gate (build-and-test.md §3.2;
 # go-standards.md §5, §6, §10, §11). `golangci-lint config verify` checks this
-# file; the binary version CI pins lives in .github/workflows/ci.yml.
+# file; the binary version CI pins lives in .github/.pre-commit-config.yaml.
 #
 # The linter set is the standard's. Every exclusion below says why. Three
 # rules the code does not meet yet are left out, with their count on adoption
@@ -66,6 +67,8 @@ linters:
       # (go-standards §6) and the output vocabulary is frozen
       mode: restricted
       ignore-rules:
+        # PDB_Initialize_InitialValues is a function of MemProcFS
+        - initialize
         # the normalize package and its API are named in comments
         - normalize
         - normalized

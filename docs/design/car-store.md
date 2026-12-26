@@ -18,7 +18,7 @@ gives it a timestamp (so it appears on the timeline); the rest are stored and
 join-able but carry no time.
 
 | CAR object | memory plugin | unique identity | action | timestamp (source) | timelineable |
-|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- |
 | process | `windows.anamnesis.processes` | `pid` | create | CreateTime | yes |
 | thread | `windows.thrdscan` | `tgt_pid` + `tgt_tid` | create | create time | yes |
 | module | `windows.dlllist` | `pid` + `module_path` (`base_address`) | load | LoadTime | yes |
@@ -38,7 +38,7 @@ metadata** (kept in a side table, not `car_events`).
 Almost every object references the process it belongs to via **`pid`**. `process`
 references its parent via `ppid`. `driver` is kernel-global (no process).
 
-```
+```text
                                  ┌── ppid ──┐  (parent process)
                                  ▼          │
    thread ──tgt_pid─▶┐        ┌─────────────┴──┐
@@ -92,7 +92,7 @@ and handles to a process **by pointer to that object**, not by PID. So:
 LEFT JOIN that fills a property **only where the spoke's own value is null**:
 
 | link | what memory actually gives | verdict |
-|---|---|---|
+| --- | --- | --- |
 | module → process | `dlllist` walks **each process's** PEB — the row is *produced from* that `_EPROCESS`, so its offset is known at extraction | **definitive** (carry the owning offset) |
 | thread → process | `thrdscan` gives the thread offset + `pid`; the owning `_EPROCESS` pointer is reachable but not currently emitted | **definitive if** we emit the owning-`_EPROCESS` offset; else `pid` = heuristic |
 | flow → process | `netscan` gives owner `pid` only | **heuristic** (pid) |
@@ -137,7 +137,7 @@ the reused PID:
 One **table per object** — its CAR properties (all nullable) — plus a common
 event header on every table:
 
-```
+```text
 event_id (pk) · timestamp · car_action · guid · owning_pid · owning_offset · owning_guid · parent_pid · parent_guid · link_confidence · source_plugin · source_image · native (json: non-CAR fields kept, never faked into CAR columns)
 ```
 

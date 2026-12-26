@@ -129,7 +129,8 @@ func stageSymbols(lib string) {
 		return
 	}
 	failed := false
-	filepath.WalkDir(src, func(path string, d os.DirEntry, err error) error {
+	// The function below never returns an error: it notes what could not be staged.
+	_ = filepath.WalkDir(src, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			failed = true // an unvisitable path is an unstaged file
 			return nil
@@ -412,7 +413,7 @@ func (e *vmmEngine) createTime(pid uint32, eprocess uint64) string {
 	}
 	ft := leU64(b)
 	// A recovered offset is held to the plausibility bound per value too; the
-	// PDB path keeps its historical behavior.
+	// PDB path keeps its historical behaviour.
 	if e.ctSource != "pdb" && !plausibleFileTime(ft) {
 		return ""
 	}
@@ -575,7 +576,9 @@ func (e *vmmEngine) Handles(pid uint32) ([]Handle, error) {
 		return nil, err
 	}
 	if e.epToProc == nil {
-		e.Processes() // ensure the EPROCESS->process map for target resolution
+		// Fills the EPROCESS->process map. Without it the targets stay unnamed, and
+		// the process collector, which asks for the same list, reports the error.
+		_, _ = e.Processes()
 	}
 	out := make([]Handle, 0, len(hl.Handles))
 	for _, h := range hl.Handles {
@@ -607,7 +610,7 @@ func (e *vmmEngine) NetEntries() ([]NetEntry, error) {
 		return nil, err
 	}
 	if e.epToProc == nil {
-		e.Processes()
+		_, _ = e.Processes() // as in Handles: without it the owners stay unnamed
 	}
 	nameByPID := map[uint32]string{}
 	for _, r := range e.epToProc {
@@ -706,9 +709,9 @@ func (e *vmmEngine) Info() (map[string]string, error) {
 
 func (e *vmmEngine) Banners() ([]string, error) {
 	maj, _ := e.vmm.ConfigGet(mp.OptWinVersionMajor)
-	min, _ := e.vmm.ConfigGet(mp.OptWinVersionMinor)
+	minor, _ := e.vmm.ConfigGet(mp.OptWinVersionMinor)
 	bld, _ := e.vmm.ConfigGet(mp.OptWinVersionBuild)
-	return []string{fmt.Sprintf("Windows NT %d.%d build %d", maj, min, bld)}, nil
+	return []string{fmt.Sprintf("Windows NT %d.%d build %d", maj, minor, bld)}, nil
 }
 
 // Forensic collectors — TODO(on-target): read MemProcFS forensic VFS
