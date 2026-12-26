@@ -27,7 +27,7 @@ import (
 
 // version is the release CHANGELOG.md names: CI holds the two together and gives the
 // module its tag.
-const version = "0.6.0"
+const version = "0.6.1"
 
 func main() { os.Exit(run(os.Args[1:])) }
 
