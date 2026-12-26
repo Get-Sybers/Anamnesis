@@ -6,6 +6,16 @@ All notable changes are documented here, following
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-26
+
+No row changes.
+
+### Changed
+
+- gopinfo is v0.8.1 (was v0.8.0), and the model comes from Byakugan's `go/v0.4.2` (was
+  `go/v0.4.1`), which has the same rows.
+- CI calls BalrogsGate v0.8.0 (was v0.7.0).
+
 ## [0.6.0] - 2026-12-26
 
 Run it again over the images you have: rows were missing or wrong for all of them. The
