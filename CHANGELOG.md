@@ -6,6 +6,10 @@ All notable changes are documented here, following
 
 ## [Unreleased]
 
+### Changed
+
+- The model comes from Byakugan's `go/v0.4.3` (was `go/v0.4.2`), which has the same rows.
+
 ## [0.6.1] - 2026-12-26
 
 No row changes.

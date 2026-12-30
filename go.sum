@@ -1,5 +1,5 @@
-github.com/Get-Sybers/Byakugan/go v0.4.2 h1:9cu9jY007YGPohw4Dr7dTUZZY6rTrkzDEUQhTKFDFZ4=
-github.com/Get-Sybers/Byakugan/go v0.4.2/go.mod h1:YL+AoB0729Yqtmj6EcvA8seJ9qaNdvFvalfaxA9gVLM=
+github.com/Get-Sybers/Byakugan/go v0.4.3 h1:X8h8E4ngA27JYeCtQApM60OT/+6MO2RlS05Jqegt5jc=
+github.com/Get-Sybers/Byakugan/go v0.4.3/go.mod h1:YL+AoB0729Yqtmj6EcvA8seJ9qaNdvFvalfaxA9gVLM=
 github.com/Get-Sybers/gomemprocfs v0.3.0 h1:6ie98xT9ikSN/dOWOzn62q0LbWSxcEmuxRN6pOSp8og=
 github.com/Get-Sybers/gomemprocfs v0.3.0/go.mod h1:zfr92WEHEpQ8lCLlPLNNc5r+QWU7fQJo4qjbpzj1/ig=
 github.com/Get-Sybers/gopinfo v0.8.1 h1:9PUuIqLOJGUISpdgLiTJQAr+e1jUv6VVVcAjm689JjY=
