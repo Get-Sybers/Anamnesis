@@ -6,7 +6,7 @@ go 1.27.5
 retract [v1.0.0, v1.1.3]
 
 require (
-	github.com/Get-Sybers/Byakugan/go v0.4.2
+	github.com/Get-Sybers/Byakugan/go v0.4.3
 	github.com/Get-Sybers/gomemprocfs v0.3.0
 	github.com/Get-Sybers/gopinfo v0.8.1
 	gopkg.in/yaml.v3 v3.0.1
