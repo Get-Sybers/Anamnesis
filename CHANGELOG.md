@@ -8,7 +8,7 @@ All notable changes are documented here, following
 
 ### Changed
 
-- The model comes from Byakugan's `go/v0.4.3` (was `go/v0.4.2`), which has the same rows.
+- The model comes from Byakugan's `go/v0.4.4` (was `go/v0.4.2`), which has the same rows.
 
 ## [0.6.1] - 2026-12-26
 
